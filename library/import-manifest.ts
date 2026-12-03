@@ -62,7 +62,7 @@ export async function importManifest(sql: Sql, registry: Registry, limit: number
           data, filename: new URL(entry.url).pathname.split("/").pop()!, name: entry.title, ownerId: null,
         });
         if (asset.kind !== "image" && asset.kind !== "gif") throw new Error(`expected image or GIF, received ${asset.kind}`);
-        const layers = manifestLayers(entry, fonts, asset.kind === "image" ? null : (asset.durationMs ?? 0) / 1000);
+        const layers = manifestLayers(entry, fonts, asset.width!, asset.kind === "image" ? null : (asset.durationMs ?? 0) / 1000);
         const [duplicate] = await sql<{ id: string; slug: string | null }[]>`
           select t.id, t.slug from templates t join assets a on a.id = t.asset_id
           where a.sha256 = (select sha256 from assets where id = ${asset.id})

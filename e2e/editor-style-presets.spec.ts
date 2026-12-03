@@ -25,6 +25,7 @@ test("text style presets render without changing captions or placement; advanced
   }
   const styles = [
     { id: "impact", fontAssetId: fonts.Impact!, color: "#ffffff", strokeWidth: 0.08, textStyle: "upper" },
+    { id: "arial", fontAssetId: null, systemFont: "arial", color: "#ffffff", strokeWidth: 0, textStyle: "none" },
     { id: "caption", fontAssetId: null, systemFont: "arial-bold", color: "#f5f2a6", strokeWidth: 0.05, textStyle: "none" },
     { id: "bright-yellow", fontAssetId: null, systemFont: "arial-bold", color: "#ffff00", strokeWidth: 0.05, textStyle: "none" },
     { id: "greentext", fontAssetId: null, systemFont: "arial", color: "#789922", strokeWidth: 0, textStyle: "none" },
@@ -33,7 +34,7 @@ test("text style presets render without changing captions or placement; advanced
   ];
   const layers = styles.map((style, i) => newTextLayer({
     text: `Keep My ${style.id} Caption`,
-    x: 0.5, y: 0.1 + i * 0.15, maxWidth: 0.8, maxHeight: 0.18,
+    x: 0.5, y: 0.1 + i * 0.8 / (styles.length - 1), maxWidth: 0.8, maxHeight: 0.18,
     fontSize: 0.07, angle: 3, opacity: 0.9, color: "#ff00ff", strokeWidth: 0.13, textStyle: "mock",
   }));
   const template = await apiTemplate(request, user, { name: "Preset styles", defaultLayers: layers });

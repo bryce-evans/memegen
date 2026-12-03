@@ -5,27 +5,36 @@ export interface FontFieldProps {
   value: string | null;
   fonts: Asset[];
   onChange: (font: string | null) => void;
-  /** What "no font asset" draws in (the top section's text is Arial). */
-  fallbackLabel?: string;
+  /** Existing top sections without an explicit font render as Arial. */
+  fallbackFont?: "arial";
 }
 
-/** Select a stored font or a built-in Arial system-font option. */
-export function FontField({ value, fonts, onChange, fallbackLabel = "Sans-serif (fallback)" }: FontFieldProps) {
+/** Select a stored font or an installed system-font option. */
+export function FontField({ value, fonts, onChange, fallbackFont }: FontFieldProps) {
+  const options = [
+    { value: "arial", label: "Arial", asset: false, disabled: false },
+    { value: "arial-bold", label: "Arial Bold", asset: false, disabled: false },
+    { value: "system", label: "System sans", asset: false, disabled: false },
+    ...(!fallbackFont ? [{ value: "", label: "Sans-serif (fallback)", asset: false, disabled: false }] : []),
+    ...fonts.filter((font) => !/^kalam(?:\s|$)/i.test(font.name) || font.id === value).map((font) => ({
+      value: font.id,
+      label: font.name,
+      asset: true,
+      disabled: /^kalam(?:\s|$)/i.test(font.name),
+    })),
+  ].sort((a, b) => a.label.localeCompare(b.label));
   return (
     <Field as="div" label="Font">
       <SelectField
         aria-label="Font"
         className="font-select"
         data-testid="layer-font"
-        value={value ?? ""}
+        value={value ?? fallbackFont ?? ""}
         onChange={(e) => onChange(e.target.value || null)}
       >
-        <option value="">{fallbackLabel}</option>
-        <option value="arial">Arial</option>
-        <option value="arial-bold">Arial Bold</option>
-        {fonts.filter((f) => !/^kalam(?:\s|$)/i.test(f.name) || f.id === value).map((f) => (
-          <option key={f.id} value={f.id} data-testid="font-option" disabled={/^kalam(?:\s|$)/i.test(f.name)}>
-            {f.name}
+        {options.map((option) => (
+          <option key={option.value} value={option.value} data-testid={option.asset ? "font-option" : undefined} disabled={option.disabled}>
+            {option.label}
           </option>
         ))}
       </SelectField>

@@ -168,7 +168,7 @@ export async function importCheckout(sql: Sql, registry: Registry, root: string,
             name: label,
             assetId: asset.id,
             parentId: isParent ? null : parentId,
-            layers: isParent ? manifestLayers(entry, fonts, duration) : toLayers(cfg, fontIds, duration),
+            layers: isParent ? manifestLayers(entry, fonts, asset.width!, duration) : toLayers(cfg, fontIds, duration),
           });
           if (isParent) {
             parentId = result.id;

@@ -5,7 +5,7 @@ import { layerLabels, layerPosition, newImageLayer, newTextLayer, newTopSectionL
 import { DEFAULT_LIMITS, IMAGE_WIDTH_MAX, IMAGE_WIDTH_MIN, limitViolations, STILL_EXPORT_MIN_EDGE, stillExportSize } from "./limits.ts";
 import { drawText, growTextBox, layoutText, mockCase, MIN_FONT_PX, type TextContext } from "./text.ts";
 import { layerSchema, layersSchema, sessionSchema } from "./schema.ts";
-import { canMoveLayer, composedHeight, layerArea, layoutTopSection, moveById, moveLayer, topSectionPx } from "./section.ts";
+import { canMoveLayer, composedHeight, layerArea, layoutTopSection, moveById, moveLayer, setTopSectionDark, setTopSectionHeight, topSectionFontHeight, topSectionPx } from "./section.ts";
 import { badgeFor } from "./badges.ts";
 import { panelGrid, panelRules } from "./panels.ts";
 import { gifFrameDelayMs } from "./media.ts";
@@ -198,7 +198,7 @@ test("gifFrameDelayMs plays delays under 20 ms as 100 ms and keeps the rest", ()
 
 test("top section: the band is its one-line height plus every extra line of text, so the padding stays fixed", () => {
   // fakeCtx is monospace (0.5em); 0.25 of 640 = 160px band, font 0.15 × 160 = 24px, 48 characters per line.
-  const section = { ...newTopSectionLayer(), topSection: { height: 0.25 }, text: "one line" };
+  const section = { ...newTopSectionLayer(640), topSection: { height: 0.25 }, fontSize: 0.15, text: "one line" };
   const caption = newTextLayer();
   const layers = [section, caption];
   const ctx = fakeCtx();
@@ -219,11 +219,97 @@ test("top section: the band is its one-line height plus every extra line of text
   // One top section at most, within its height range.
   assert.equal(layersSchema.safeParse(layers).success, true);
   assert.equal(layersSchema.safeParse([section, { ...section, id: "second" }]).success, false);
-  assert.equal(layersSchema.safeParse([{ ...section, topSection: { height: 0.05 } }]).success, false);
+  assert.equal(layersSchema.safeParse([{ ...section, topSection: { height: 0.05 } }]).success, true);
+  assert.equal(layersSchema.safeParse([{ ...section, topSection: { height: 0.049 } }]).success, false);
+});
+
+test("section height changes preserve glyph size, outline, and wrapping for new and older sections", () => {
+  for (const section of [
+    { ...newTopSectionLayer(641), text: "A caption with words that wrap across several lines. ".repeat(8), strokeWidth: 0.05 },
+    { ...newTopSectionLayer(641), topSection: { height: 0.3 }, fontSize: 0.4, text: "Legacy caption", strokeWidth: 0.1 },
+  ]) {
+    const original = layoutTopSection(fakeCtx(), section, 641).layout;
+    let resized = section;
+    for (const height of [0.05, 1, 0.17, 0.3]) {
+      resized = setTopSectionHeight(resized, height);
+      const parsed = layerSchema.parse(resized);
+      assert.ok(parsed.type === "text");
+      const actual = layoutTopSection(fakeCtx(), parsed, 641).layout;
+      assert.equal(actual.fontPx, original.fontPx);
+      assert.equal(actual.strokePx, original.strokePx);
+      assert.deepEqual(actual.lines, original.lines);
+      assert.equal(actual.width, original.width);
+      assert.equal(actual.height, original.height);
+    }
+    const enlarged = layoutTopSection(fakeCtx(), { ...resized, fontSize: resized.fontSize * 1.3 }, 641).layout;
+    assert.ok(enlarged.fontPx > original.fontPx);
+  }
+});
+
+test("large section text keeps its chosen size and fits inside the band at the minimum height", () => {
+  const layer = {
+    ...newTopSectionLayer(640),
+    topSection: { height: 0.05, fontHeight: 0.1, dark: true },
+    fontSize: 1.5,
+    text: "BIG\nTEXT",
+  };
+  const parsed = layerSchema.parse(layer);
+  assert.ok(parsed.type === "text");
+  const { layout, bandPx } = layoutTopSection(fakeCtx(), parsed, 640);
+  assert.equal(layout.fontPx, 96);
+  assert.deepEqual(layout.lines, ["BIG", "TEXT"]);
+  assert.ok(bandPx >= layout.height);
+  assert.equal(layerSchema.safeParse({ ...layer, fontSize: 1.501 }).success, false);
+});
+
+test("the eight-pixel section text minimum stays fixed across source dimensions and band heights", () => {
+  for (const width of [100, 640, 1280]) {
+    const section = { ...newTopSectionLayer(width), text: "Hi" };
+    section.fontSize = 8 / topSectionFontHeight(section, width);
+    for (const height of [0.05, 1]) {
+      const parsed = layerSchema.parse(setTopSectionHeight(section, height));
+      assert.ok(parsed.type === "text");
+      assert.equal(layoutTopSection(fakeCtx(), parsed, width).layout.fontPx, 8);
+    }
+  }
+});
+
+test("plain Arial follows the section theme across repeated transitions and saved layers", () => {
+  const layer = newTopSectionLayer(640);
+  const light = setTopSectionDark(layer, false);
+  assert.deepEqual(light, { ...layer, topSection: { ...layer.topSection, dark: false }, color: "#000000" });
+  assert.equal(setTopSectionDark(light, false), light);
+  const restored = layerSchema.parse(JSON.parse(JSON.stringify(light)));
+  assert.ok(restored.type === "text");
+  assert.deepEqual(setTopSectionDark(restored, true), layer);
+  const edited = { ...layer, text: "New caption", textStyle: "upper" as const, fontSize: 0.5, x: 0.3, y: 0.4 };
+  assert.deepEqual(setTopSectionDark(edited, false), { ...edited, topSection: { ...edited.topSection, dark: false }, color: "#000000" });
+  const legacy = { ...light, topSection: { height: 0.2 } };
+  assert.equal(setTopSectionDark(legacy, true).color, "#ffffff");
+  const ordinary = newTextLayer();
+  assert.equal(setTopSectionDark(ordinary, true), ordinary);
+});
+
+test("section themes preserve other typography, custom colors, and outlines", () => {
+  const base = newTopSectionLayer(640);
+  for (const patch of [
+    { color: "#789922" }, // Greentext uses regular Arial too.
+    { color: "#66332280", strokeColor: "#336699cc" },
+    { color: "#ffff00", systemFont: "arial-bold" as const, strokeWidth: 0.05 },
+    { strokeWidth: 0.08 },
+    { fontAssetId: crypto.randomUUID() },
+    { strokeColor: "#ffffff" },
+    { systemFont: "system" as const },
+  ]) {
+    const layer = { ...base, ...patch };
+    const light = setTopSectionDark(layer, false);
+    assert.deepEqual(light, { ...layer, topSection: { ...layer.topSection, dark: false } });
+    assert.deepEqual(setTopSectionDark(light, true), layer);
+  }
 });
 
 test("layer order: the top section's text stays layer 0, nothing moves above it, and moves stop at the ends", () => {
-  const [section, a, b] = [newTopSectionLayer(), newTextLayer(), newImageLayer("asset")];
+  const [section, a, b] = [newTopSectionLayer(640), newTextLayer(), newImageLayer("asset")];
   const layers = [section, a, b];
   assert.equal(canMoveLayer(layers, section.id, 1), false);
   assert.equal(canMoveLayer(layers, a.id, -1), false);
@@ -245,7 +331,7 @@ test("layer order: the top section's text stays layer 0, nothing moves above it,
 test("unnamed layers keep their numbers when the top section is switched on", () => {
   const [text, image] = [newTextLayer({ name: "" }), newImageLayer("asset", { name: "" })];
   assert.deepEqual(layerLabels([text, image]), ["Text 1", "Image 2"]);
-  const withBand = [newTopSectionLayer(), text, image];
+  const withBand = [newTopSectionLayer(640), text, image];
   assert.deepEqual(layerLabels(withBand), ["Top section", "Text 1", "Image 2"]);
   assert.equal(layerPosition(withBand, 2), 1);
   assert.deepEqual(layerLabels([{ ...text, name: "Caption" }]), ["Caption"]);
@@ -253,7 +339,7 @@ test("unnamed layers keep their numbers when the top section is switched on", ()
 
 test("an agent's ADD_TEXTs change only box text and fonts, the top section's included; placement, timing, and other layers stay", () => {
   const font = crypto.randomUUID();
-  const band = { ...newTopSectionLayer(), text: "nobody:" };
+  const band = { ...newTopSectionLayer(640), text: "nobody:" };
   const top = newTextLayer({ name: "Top text", text: "TOP", x: 0.3, y: 0.15, maxWidth: 0.5, start: 1, end: 2, keyframes: [kf(1, 0.3)] });
   const bottom = newTextLayer({ name: "Bottom text", text: "BOTTOM", y: 0.9 });
   const sticker = newImageLayer("asset");

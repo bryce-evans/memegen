@@ -111,14 +111,14 @@ export async function createCaptionPreview(
       container.textContent = "";
       return;
     }
-    let layers = manifestLayers(entry, fonts);
+    await waitForImage(image, signal);
+    if (signal.aborted) return;
+    let layers = manifestLayers(entry, fonts, image.naturalWidth);
     try {
       await ensureLayerFonts(layers, (id) => fontUrls[id]!);
     } catch {
       throw new Error("Could not load the required fonts. Run library download to install the preview fonts.");
     }
-    if (signal.aborted) return;
-    await waitForImage(image, signal);
     if (signal.aborted) return;
 
     const animated = new URL(entry.url).pathname.toLowerCase().endsWith(".gif");
@@ -134,7 +134,7 @@ export async function createCaptionPreview(
         return;
       }
       decoded = media;
-      layers = manifestLayers(entry, fonts, media.duration);
+      layers = manifestLayers(entry, fonts, media.width, media.duration);
     }
     // Stills draw directly from the image; no CORS fetch or canvas readback is needed.
 

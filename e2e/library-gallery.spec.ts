@@ -220,10 +220,9 @@ test.describe("library placeholder previews", () => {
     const band = await comment.evaluate((element) => {
       const c = element as HTMLCanvasElement;
       const ctx = c.getContext("2d")!;
-      return { width: c.width, height: c.height, top: [...ctx.getImageData(1, 1, 1, 1).data], bottom: [...ctx.getImageData(1, c.height - 2, 1, 1).data] };
+      return { width: c.width, height: c.height, bottom: [...ctx.getImageData(1, c.height - 2, 1, 1).data] };
     });
     expect(band.height / band.width).toBeGreaterThan(240 / 320);
-    expect(band.top).toEqual([255, 255, 255, 255]);
     expect(band.bottom).toEqual([0, 0, 255, 255]);
     await expect(cards.nth(1)).not.toContainText("A DEFAULT COMMENT");
   });

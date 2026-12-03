@@ -44,6 +44,13 @@ const PATHS = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
+    </>
+  ),
+  moon: <path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13z" />,
   "align-left": <path d="M4 5h16M4 10h10M4 15h16M4 20h10" />,
   "align-center": <path d="M4 5h16M7 10h10M4 15h16M7 20h10" />,
   "align-right": <path d="M4 5h16M10 10h10M4 15h16M10 20h10" />,

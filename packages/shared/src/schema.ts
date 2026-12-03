@@ -10,6 +10,7 @@ import {
   MEME_TITLE_MAX_LENGTH,
   TAG_NAME_MAX_LENGTH,
   TEMPLATE_NAME_MAX_LENGTH,
+  TEXT_FONT_SIZE_MAX,
   TEXT_MAX_LENGTH,
 } from "./limits.ts";
 import { PANEL_FONT_SIZE_DEFAULT, PANEL_FONT_SIZE_MAX, PANEL_FONT_SIZE_MIN } from "./panels.ts";
@@ -98,10 +99,10 @@ export const textLayerSchema = z.object({
   text: z.string().max(TEXT_MAX_LENGTH),
   /** Font asset; null uses the selected system font or fallback family. */
   fontAssetId: z.uuid().nullable(),
-  /** Uses the device's Arial fonts without distributing proprietary font assets. */
-  systemFont: z.enum(["arial", "arial-bold"]).optional(),
+  /** Uses installed system fonts without distributing font assets. */
+  systemFont: z.enum(["system", "arial", "arial-bold"]).optional(),
   /** Max font size as a fraction of media height; text shrinks to fit the box. */
-  fontSize: z.number().gt(0).max(1),
+  fontSize: z.number().gt(0).max(TEXT_FONT_SIZE_MAX),
   color,
   strokeColor: color,
   /** Stroke width as a fraction of the font size. */
@@ -112,10 +113,16 @@ export const textLayerSchema = z.object({
   maxHeight: z.number().gt(0).max(1),
   textStyle: z.enum(TEXT_STYLES),
   /**
-   * Set on the one top-section layer: a white band `height` (fraction of the media width) tall above the media holds
-   * this text, whose x/y, box, and font size are then fractions of the band.
+   * Set on the one top-section layer: a band `height` (fraction of the media width) tall above the media holds
+   * this text, whose x/y and box are fractions of the band; font size uses the independent fontHeight reference.
    */
-  topSection: z.object({ height: z.number().min(TOP_SECTION_HEIGHT_MIN).max(TOP_SECTION_HEIGHT_MAX) }).optional(),
+  topSection: z.object({
+    height: z.number().min(TOP_SECTION_HEIGHT_MIN).max(TOP_SECTION_HEIGHT_MAX),
+    /** Font-size reference as a fraction of media width; absent on older layers, whose original height is used. */
+    fontHeight: z.number().min(TOP_SECTION_HEIGHT_MIN).max(TOP_SECTION_HEIGHT_MAX).optional(),
+    /** Missing on older layers, which retain their white background. */
+    dark: z.boolean().optional(),
+  }).optional(),
 });
 
 /** An uploaded or pasted still image drawn over the media, at its own aspect ratio. */

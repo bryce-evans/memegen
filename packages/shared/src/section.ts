@@ -2,23 +2,25 @@ import { layoutText, type TextContext, type TextLayout } from "./text.ts";
 import type { Layer, TextLayer } from "./types.ts";
 
 /**
- * Top section: a white band above the media holding one text layer (the layer with `topSection`, kept first), like a
+ * Top section: a band above the media holding one text layer (the layer with `topSection`, kept first), like a
  * caption meme. The band lives in the layers themselves, so memes, template defaults, the editor, and every exporter
  * get it without a separate field.
  *
- * `topSection.height` is the band for one line of text. The text's font size is a fraction of that height (so it
- * never depends on the band it sizes), it wraps at its box width and is never shrunk for height: every line past the
- * first makes the band that much taller, so the padding around the text stays fixed. The text's x/y are fractions of
- * the actual band.
+ * `topSection.height` is the band for one line of text. Font size uses the independent `fontHeight` reference
+ * (the original height for older layers), so changing the band does not scale the text. Text wraps at its box
+ * width and never shrinks for height; each extra line grows the band. The text's x/y are fractions of the actual band.
  */
 
 /** One-line band height as a fraction of the media width. */
-export const TOP_SECTION_HEIGHT_DEFAULT = 0.20;
-export const TOP_SECTION_HEIGHT_MIN = 0.1;
+export const TOP_SECTION_HEIGHT_DEFAULT = 0.12;
+export const TOP_SECTION_HEIGHT_MIN = 0.05;
 export const TOP_SECTION_HEIGHT_MAX = 1;
-/** Default font size of the band's text, as a fraction of the one-line band height. */
-export const TOP_SECTION_FONT_SIZE_DEFAULT = 0.15;
-export const TOP_SECTION_BACKGROUND = "#ffffff";
+/** Fixed font-height reference, independent of the default band height. */
+export const TOP_SECTION_FONT_HEIGHT_DEFAULT = 0.10;
+/** Default text size as a fraction of the top section's independent font-height reference. */
+export const TOP_SECTION_FONT_SIZE_DEFAULT = 0.384;
+/** Smallest selectable top-section font size at the media's native resolution. */
+export const TOP_SECTION_FONT_MIN_PX = 8;
 
 /**
  * Lowest anchor y. A layer on the media may sit in the band above it, which is `band / mediaHeight` media heights
@@ -31,8 +33,41 @@ export function topSectionLayer(layers: readonly Layer[]): TextLayer | null {
   return layers.find((l): l is TextLayer => l.type === "text" && l.topSection !== undefined) ?? null;
 }
 
+/** Match the Arial preset using only font, fill, and outline, independent of casing and placement. */
+export function isPlainArialStyle(layer: TextLayer): boolean {
+  const color = layer.topSection && !layer.topSection.dark ? "#000000" : "#ffffff";
+  return layer.fontAssetId === null && layer.systemFont === "arial"
+    && layer.color === color && layer.strokeColor === "#000000" && layer.strokeWidth === 0;
+}
+
+/** Only plain monochrome Arial follows the band theme; other presets and custom colors stay fixed. */
+export function setTopSectionDark(layer: TextLayer, dark: boolean): TextLayer {
+  if (!layer.topSection || Boolean(layer.topSection.dark) === dark) return layer;
+  return {
+    ...layer,
+    topSection: { ...layer.topSection, dark },
+    color: isPlainArialStyle(layer) ? (dark ? "#ffffff" : "#000000") : layer.color,
+  };
+}
+
+/** Capture the original font scale before resizing, including for sections saved before fontHeight existed. */
+export function setTopSectionHeight(layer: TextLayer, height: number): TextLayer {
+  const section = layer.topSection;
+  if (!section || section.height === height) return layer;
+  return {
+    ...layer,
+    topSection: { ...section, height, fontHeight: section.fontHeight ?? section.height },
+  };
+}
+
 /** Even pixel count, so video encoders accept the frame. */
 const even = (px: number) => 2 * Math.round(px / 2);
+
+/** Fixed pixel reference for top-section font sizing, independent of the current band height. */
+export function topSectionFontHeight(layer: TextLayer, width: number): number {
+  const height = layer.topSection?.fontHeight ?? layer.topSection?.height ?? 0;
+  return Math.max(TOP_SECTION_FONT_MIN_PX, even(height * width));
+}
 
 /**
  * The top section's text laid out on a canvas `width` px wide, and the band it needs: the one-line height plus the
@@ -40,9 +75,9 @@ const even = (px: number) => 2 * Math.round(px / 2);
  */
 export function layoutTopSection(ctx: TextContext, layer: TextLayer, width: number): { layout: TextLayout; bandPx: number } {
   const basePx = even((layer.topSection?.height ?? 0) * width);
-  const layout = layoutText(ctx, layer, width, basePx);
+  const layout = layoutText(ctx, layer, width, topSectionFontHeight(layer, width));
   const oneLine = Math.ceil(layout.lineHeightPx) + layout.pad * 2;
-  return { layout, bandPx: even(basePx + Math.max(0, layout.height - oneLine)) };
+  return { layout, bandPx: even(Math.max(basePx, oneLine) + Math.max(0, layout.height - oneLine)) };
 }
 
 /** Band height in pixels on a canvas `width` px wide (even); 0 without a top section. */

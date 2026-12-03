@@ -144,7 +144,7 @@ export type ManifestFonts = Pick<Record<CatalogFontRole, string>, "impact" | "sa
   & Partial<Record<CatalogFontRole, string>>;
 
 /** Convert catalog coordinates to native, validated editor layers. */
-export function manifestLayers(entry: ManifestTemplate, fonts: ManifestFonts, durationSec: number | null = null): Layer[] {
+export function manifestLayers(entry: ManifestTemplate, fonts: ManifestFonts, mediaWidth: number, durationSec: number | null = null): Layer[] {
   if (entry.layout === "panels") throw new Error("Panel templates use manifestPanelSet, not text layers");
   const window = (fraction: number | undefined, unbounded: number) =>
     durationSec === null || fraction === undefined || fraction === unbounded ? null : Math.round(fraction * durationSec * 1000) / 1000;
@@ -155,7 +155,7 @@ export function manifestLayers(entry: ManifestTemplate, fonts: ManifestFonts, du
     const fontAssetId = fonts[fontName];
     if (!fontAssetId && (entry.layout !== "comment" || font)) throw new Error(`Missing catalog font: ${fontName}`);
     if (entry.layout === "comment") {
-      const section = newTopSectionLayer();
+      const section = newTopSectionLayer(mediaWidth);
       return { ...section, ...overrides, ...timing, fontAssetId: font ? fontAssetId! : section.fontAssetId };
     }
     const impact = entry.layout === "impact";

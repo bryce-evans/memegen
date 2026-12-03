@@ -41,7 +41,7 @@ export function MediaWorkspace({ session }: { session: MediaSession }) {
   const [source, setSource] = useState(session.source);
   const user = useUser();
   const fonts = session.fonts;
-  const list = useLayerList(session.layers);
+  const list = useLayerList(session.layers, media.width);
   const { layers, selectedId, update: updateLayer, select } = list;
   const assets = useLayerAssets(layers);
   const playback = usePlayback(media);

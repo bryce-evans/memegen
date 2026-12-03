@@ -102,9 +102,12 @@ function wrapLines(ctx: TextContext, text: string, maxW: number): string[] {
 }
 
 function measure(ctx: TextContext, layer: TextLayer, text: string, fontPx: number, boxW: number): TextLayout {
-  // The top section's text defaults to Arial; every other layer to the fallback family.
+  // Keep the Arial fallback for saved sections without an explicit system font.
+  const family = layer.systemFont === "system"
+    ? 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
+    : TOP_SECTION_FONT_FAMILY;
   const font = layer.fontAssetId === null && layer.systemFont
-    ? `${layer.systemFont === "arial-bold" ? "bold " : ""}${fontPx}px Arial, Helvetica, sans-serif`
+    ? `${layer.systemFont === "arial-bold" ? "bold " : ""}${fontPx}px ${family}`
     : cssFont(layer.fontAssetId, fontPx, layer.topSection ? TOP_SECTION_FONT_FAMILY : FALLBACK_FONT_FAMILY);
   ctx.font = font;
   const strokePx = layer.strokeWidth * fontPx;

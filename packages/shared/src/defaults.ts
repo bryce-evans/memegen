@@ -1,4 +1,4 @@
-import { TOP_SECTION_FONT_SIZE_DEFAULT, TOP_SECTION_HEIGHT_DEFAULT, topSectionLayer } from "./section.ts";
+import { TOP_SECTION_FONT_HEIGHT_DEFAULT, TOP_SECTION_FONT_SIZE_DEFAULT, TOP_SECTION_HEIGHT_DEFAULT, topSectionLayer } from "./section.ts";
 import type { ImageLayer, Layer, TextLayer } from "./types.ts";
 
 export function newTextLayer(partial: Partial<Omit<TextLayer, "type">> = {}): TextLayer {
@@ -26,23 +26,26 @@ export function newTextLayer(partial: Partial<Omit<TextLayer, "type">> = {}): Te
   };
 }
 
-/** The top section's text: black Arial (no stroke, as typed) centered in a white band above the media. */
-export function newTopSectionLayer(): TextLayer {
+/** The top section's text: theme-aware plain Arial, left-aligned in a black band above the media. */
+export function newTopSectionLayer(mediaWidth: number): TextLayer {
   return newTextLayer({
     name: "Top section",
     text: "Top section text",
-    topSection: { height: TOP_SECTION_HEIGHT_DEFAULT },
-    // Font size is a fraction of the one-line band height; the text wraps inside a small margin and the band grows
-    // with each extra line (maxHeight is unused: band text never shrinks for height).
+    systemFont: "arial",
+    topSection: { height: TOP_SECTION_HEIGHT_DEFAULT, fontHeight: TOP_SECTION_FONT_HEIGHT_DEFAULT, dark: true },
+    // Text size uses a fixed height reference; extra wrapped lines grow the band without scaling the font.
+    // maxHeight is unused: band text never shrinks for height.
     fontSize: TOP_SECTION_FONT_SIZE_DEFAULT,
-    color: "#000000",
+    color: "#ffffff",
     strokeColor: "#000000",
+    align: "left",
     strokeWidth: 0,
     textStyle: "none",
     maxWidth: 0.92,
     maxHeight: 1,
-    x: 0.5,
-    y: 0.5,
+    // Store the eight-native-pixel nudge as fractions so preview and export share placement.
+    x: 0.5 - 8 / mediaWidth,
+    y: 0.5 - 8 / (2 * Math.round(TOP_SECTION_HEIGHT_DEFAULT * mediaWidth / 2)),
   });
 }
 

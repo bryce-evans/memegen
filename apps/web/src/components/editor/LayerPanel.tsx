@@ -6,17 +6,23 @@ import {
   IMAGE_ACCEPT,
   IMAGE_WIDTH_MAX,
   IMAGE_WIDTH_MIN,
+  isPlainArialStyle,
   layerLabel,
   layerLabels,
   layerPosition,
   layerStateAt,
   LAYER_NAME_MAX_LENGTH,
   resizeImage,
+  setTopSectionDark,
+  setTopSectionHeight,
   TEXT_ALIGNS,
+  TEXT_FONT_SIZE_MAX,
   TEXT_MAX_LENGTH,
   TEXT_STYLES,
+  TOP_SECTION_FONT_MIN_PX,
   TOP_SECTION_HEIGHT_MAX,
   TOP_SECTION_HEIGHT_MIN,
+  topSectionFontHeight,
   topSectionLayer,
   type Asset,
   type Sticker,
@@ -87,6 +93,7 @@ const STYLE_LABELS: Record<TextStyle, string> = { upper: "UPPER", lower: "lower"
 type PresetStyle = Pick<TextLayer, "fontAssetId" | "systemFont" | "color" | "strokeColor" | "strokeWidth" | "textStyle">;
 
 const STYLE_PRESETS = [
+  { id: "arial", label: "Arial default", sample: "Aa", font: "Arial", color: "#ffffff", strokeWidth: 0, textStyle: "none" },
   { id: "impact", label: "Impact uppercase", sample: "AA", font: "Impact", color: "#ffffff", strokeWidth: 0.08, textStyle: "upper" },
   { id: "caption", label: "Yellow caption", sample: "Aa", font: "Arial Bold", color: "#f5f2a6", strokeWidth: 0.05, textStyle: "none" },
   { id: "bright-yellow", label: "Bright yellow Arial", sample: "Aa", font: "Arial Bold", color: "#ffff00", strokeWidth: 0.05, textStyle: "none" },
@@ -160,7 +167,7 @@ export function LayerPanel(props: LayerPanelProps) {
         <Button
           size="sm"
           pressed={topSection !== null}
-          title="A white band above the media with its own text (Arial)"
+          title="A caption band above the media with its own text (Arial)"
           data-testid="top-section-toggle"
           onClick={() => onTopSection(topSection === null)}
         >
@@ -296,9 +303,14 @@ export function LayerPanel(props: LayerPanelProps) {
                 {open && (
                   <div id={settingsId} className="layer-settings" data-testid="layer-settings">
                     {layer.type === "text" && (
+                      <div className="layer-style-options" data-testid="layer-style-heading">
                       <Field as="div" label="Quick Styles">
-                      <Inline className="layer-style-presets" gap="xs" wrap={false} role="group" aria-label={`${name} text style`}>
-                        {presets.map(({ id, label, sample, style, available }) => (
+                      <Inline className="layer-style-presets" gap="xs" role="group" aria-label={`${name} text style`}>
+                        {presets.map(({ id, label, sample, style: presetStyle, available }) => {
+                          const style = id === "arial" && layer.topSection && !layer.topSection.dark
+                            ? { ...presetStyle, color: "#000000" }
+                            : presetStyle;
+                          return (
                           <Button
                             key={id}
                             className="layer-style-preset"
@@ -306,7 +318,11 @@ export function LayerPanel(props: LayerPanelProps) {
                             title={available ? label : "The Impact font is not installed"}
                             data-testid={`layer-preset-${id}`}
                             disabled={!available}
-                            pressed={available && Object.entries(style).every(([key, value]) => layer[key as keyof PresetStyle] === value)}
+                            pressed={available && (id === "arial" ? isPlainArialStyle(layer) : (
+                              layer.fontAssetId === style.fontAssetId && layer.systemFont === style.systemFont
+                              && layer.color === style.color && layer.strokeColor === style.strokeColor
+                              && layer.strokeWidth === style.strokeWidth
+                            ))}
                             onClick={() => {
                               onSelect(layer.id);
                               onUpdate(layer.id, (current) => current.type === "text" ? { ...current, ...style } : current);
@@ -315,9 +331,11 @@ export function LayerPanel(props: LayerPanelProps) {
                             <span
                               aria-hidden="true"
                               className="layer-style-sample"
+                              data-testid={`layer-preset-sample-${id}`}
                               style={{
                                 fontFamily: style.systemFont ? "Arial, Helvetica, sans-serif" : style.fontAssetId ? `"${fontFamilyFor(style.fontAssetId)}"` : "sans-serif",
                                 fontWeight: style.systemFont === "arial-bold" ? "bold" : undefined,
+                                background: (layer.topSection ? layer.topSection.dark : id === "arial") ? "var(--ui-color-art-bg)" : undefined,
                                 color: style.color,
                                 WebkitTextStroke: `${style.strokeWidth}em ${style.strokeColor}`,
                               }}
@@ -325,9 +343,39 @@ export function LayerPanel(props: LayerPanelProps) {
                               {sample}
                             </span>
                           </Button>
-                        ))}
+                          );
+                        })}
                       </Inline>
                       </Field>
+                        {layer.topSection && (
+                          <Field as="div" label="Theme" className="layer-theme-field">
+                          <Inline className="layer-style-presets" gap="xs" wrap={false} role="group" aria-label="Theme">
+                            <IconButton
+                              size="sm"
+                              label="Light theme"
+                              className="layer-style-preset"
+                              style={{ color: "var(--ui-color-theme-light-icon)", background: "var(--ui-color-theme-light-bg)" }}
+                              pressed={!layer.topSection.dark}
+                              data-testid="top-section-light"
+                              onClick={() => onUpdate(layer.id, (l) => l.type === "text" ? setTopSectionDark(l, false) : l)}
+                            >
+                              <Icon name="sun" />
+                            </IconButton>
+                            <IconButton
+                              size="sm"
+                              label="Dark theme"
+                              className="layer-style-preset"
+                              style={{ color: "var(--ui-color-theme-dark-icon)", background: "var(--ui-color-theme-dark-bg)" }}
+                              pressed={Boolean(layer.topSection.dark)}
+                              data-testid="top-section-dark"
+                              onClick={() => onUpdate(layer.id, (l) => l.type === "text" ? setTopSectionDark(l, true) : l)}
+                            >
+                              <Icon name="moon" />
+                            </IconButton>
+                          </Inline>
+                          </Field>
+                        )}
+                      </div>
                     )}
                     {layer.type === "text" ? (
                       <TextLayerSettings
@@ -399,6 +447,7 @@ function TextLayerSettings(props: SettingsProps<TextLayer> & { fonts: Asset[] })
   const { layer, media, fonts, onChange, frame, onSeek } = props;
   const set = (patch: Partial<TextLayer>) => onChange((l) => (l.type === "text" ? { ...l, ...patch } : l));
   const section = layer.topSection;
+  const fontReferencePx = section ? topSectionFontHeight(layer, media.width) : 100;
 
   return (
     <div className="layer-settings-fields">
@@ -406,8 +455,8 @@ function TextLayerSettings(props: SettingsProps<TextLayer> & { fonts: Asset[] })
         <FontField
           value={layer.fontAssetId ?? layer.systemFont ?? null}
           fonts={fonts}
-          fallbackLabel={section ? "Arial" : undefined}
-          onChange={(font) => set(font === "arial-bold" || font === "arial" ? { fontAssetId: null, systemFont: font } : { fontAssetId: font, systemFont: undefined })}
+          fallbackFont={section ? "arial" : undefined}
+          onChange={(font) => set(font === "system" || font === "arial-bold" || font === "arial" ? { fontAssetId: null, systemFont: font } : { fontAssetId: font, systemFont: undefined })}
         />
         <SelectField
           label="Case"
@@ -437,27 +486,30 @@ function TextLayerSettings(props: SettingsProps<TextLayer> & { fonts: Asset[] })
         </Field>
       </div>
       {section && (
-        <Slider
-          label={`Top section height ${Math.round(section.height * 100)}% of the width (each extra line adds its height)`}
-          min={TOP_SECTION_HEIGHT_MIN * 100}
-          max={TOP_SECTION_HEIGHT_MAX * 100}
-          step={1}
-          value={Math.round(section.height * 100)}
-          data-testid="top-section-height"
-          onChange={(e) => set({ topSection: { height: Number(e.target.value) / 100 } })}
-        />
+          <Slider
+            label="Top section height"
+            min={TOP_SECTION_HEIGHT_MIN * 100}
+            max={TOP_SECTION_HEIGHT_MAX * 100}
+            step={1}
+            value={Math.round(section.height * 100)}
+            data-testid="top-section-height"
+            onChange={(e) => {
+              const height = Number(e.target.value) / 100;
+              onChange((l) => l.type === "text" ? setTopSectionHeight(l, height) : l);
+            }}
+          />
       )}
 
       {/* Text shrinks to fit its box, so raising the max size also grows the box tall enough to show it. */}
       <Slider
         label="Text size"
-        min={1}
-        max={50}
-        step={0.5}
-        value={layer.fontSize * 100}
+        min={section ? TOP_SECTION_FONT_MIN_PX : 1}
+        max={TEXT_FONT_SIZE_MAX * fontReferencePx}
+        step={section ? 1 : 0.5}
+        value={section ? Math.round(layer.fontSize * fontReferencePx) : layer.fontSize * 100}
         data-testid="layer-font-size"
         onChange={(e) => {
-          const fontSize = Number(e.target.value) / 100;
+          const fontSize = Number(e.target.value) / fontReferencePx;
           onChange((l) => (l.type === "text" ? fitTextBox({ ...l, fontSize }, media) : l));
         }}
       />

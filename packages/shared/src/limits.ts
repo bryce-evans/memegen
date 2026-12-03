@@ -23,6 +23,8 @@ export const DEFAULT_LIMITS: UploadLimits = {
 
 /** Characters in one text layer. */
 export const TEXT_MAX_LENGTH = 2000;
+/** Maximum text font size as a fraction of its media or top-section font-height reference. */
+export const TEXT_FONT_SIZE_MAX = 1.5;
 /** Characters in a text layer's name ("Top text", "Panel 1"). */
 export const LAYER_NAME_MAX_LENGTH = 40;
 /** An image layer's drawn width, as a fraction of the media width (the height follows the image). */

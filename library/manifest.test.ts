@@ -63,17 +63,17 @@ test("catalog search tags cover every template without normalized duplicates", a
 });
 
 test("captions preserve source overrides while layout controls native font and casing", () => {
-  const [impact] = manifestLayers(entry, fonts);
+  const [impact] = manifestLayers(entry, fonts, 640);
   assert.equal(impact?.type, "text");
   if (impact?.type !== "text") throw new Error("expected caption");
   assert.equal(impact.fontAssetId, fonts.impact);
   assert.equal(impact.textStyle, "upper");
   assert.equal(impact.y, 0.1);
-  const [subtitle] = manifestLayers({ ...entry, layout: "subtitle" }, fonts);
+  const [subtitle] = manifestLayers({ ...entry, layout: "subtitle" }, fonts, 640);
   if (subtitle?.type !== "text") throw new Error("expected subtitle");
   assert.equal(subtitle.fontAssetId, fonts.sans);
   assert.equal(subtitle.textStyle, "none");
-  const [custom] = manifestLayers({ ...entry, layout: "subtitle", text: [{ ...entry.text[0]!, font: "impact", color: "#123456", fontSize: 0.04, align: "left", angle: 20, textStyle: "lower" }] }, fonts);
+  const [custom] = manifestLayers({ ...entry, layout: "subtitle", text: [{ ...entry.text[0]!, font: "impact", color: "#123456", fontSize: 0.04, align: "left", angle: 20, textStyle: "lower" }] }, fonts, 640);
   if (custom?.type !== "text") throw new Error("expected custom caption");
   assert.equal(custom.fontAssetId, fonts.impact);
   assert.equal(custom.color, "#123456");
@@ -98,7 +98,7 @@ test("checkout captions retain fonts and convert fractional GIF windows using th
     ],
   };
   const parsed = templateManifestSchema.parse(manifest([animated])).templates[0]!;
-  const layers = manifestLayers(parsed, checkoutFonts, 2.5);
+  const layers = manifestLayers(parsed, checkoutFonts, 640, 2.5);
   assert.deepEqual(layers.map((layer) => [layer.start, layer.end]), [[0.309, 1.875], [null, null], [null, null]]);
   const [thin, comic] = layers;
   if (thin?.type !== "text" || comic?.type !== "text") throw new Error("expected checkout captions");
@@ -106,8 +106,8 @@ test("checkout captions retain fonts and convert fractional GIF windows using th
   assert.equal(comic.fontAssetId, checkoutFonts.comic);
   assert.equal(thin.angle, -15);
   assert.equal(thin.textStyle, "none");
-  assert.deepEqual(manifestLayers(parsed, checkoutFonts).map((layer) => [layer.start, layer.end]), [[null, null], [null, null], [null, null]]);
-  assert.throws(() => manifestLayers(parsed, fonts, 2.5), /Missing catalog font: thin/);
+  assert.deepEqual(manifestLayers(parsed, checkoutFonts, 640).map((layer) => [layer.start, layer.end]), [[null, null], [null, null], [null, null]]);
+  assert.throws(() => manifestLayers(parsed, fonts, 640, 2.5), /Missing catalog font: thin/);
   for (const bounds of [{ start: -0.1 }, { end: 1.1 }, { start: 0.8, end: 0.2 }, { start: 0.5, end: 0.5 }]) {
     assert.equal(templateManifestSchema.safeParse(manifest([{ ...animated, text: [{ ...entry.text[0]!, ...bounds }] }])).success, false);
   }
@@ -115,7 +115,7 @@ test("checkout captions retain fonts and convert fractional GIF windows using th
 
 test("comment uses one editable top-section band rather than drawing onto the image", () => {
   const comment = { ...entry, layout: "comment" as const, text: [{ text: "A reaction", x: 0.5, y: 0.5, maxWidth: 0.92, maxHeight: 1 }] };
-  const [layer] = manifestLayers(comment, fonts);
+  const [layer] = manifestLayers(comment, fonts, 640);
   if (layer?.type !== "text") throw new Error("expected top section");
   assert.equal(layer.text, "A reaction");
   assert.ok(layer.topSection, "comment caption must occupy the band above the image");

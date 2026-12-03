@@ -50,8 +50,8 @@ export interface LayerListEdits {
   setTopSection: (on: boolean) => void;
 }
 
-/** The media editor's layers and selection; the edits are stable across renders. */
-export function useLayerList(initial: Layer[]): LayerList & LayerListEdits {
+/** The media editor's layers and selection; edits are stable while the source width is unchanged. */
+export function useLayerList(initial: Layer[], mediaWidth: number): LayerList & LayerListEdits {
   const [state, dispatch] = useReducer(reduce, { layers: initial, selectedId: initial[0]?.id ?? null });
   const edits = useMemo<LayerListEdits>(
     () => ({
@@ -61,11 +61,11 @@ export function useLayerList(initial: Layer[]): LayerList & LayerListEdits {
       remove: (id) => dispatch({ type: "remove", id }),
       move: (id, delta) => dispatch({ type: "move", id, delta }),
       setTopSection: (on) => {
-        if (on) dispatch({ type: "add-top-section", layer: newTopSectionLayer() });
+        if (on) dispatch({ type: "add-top-section", layer: newTopSectionLayer(mediaWidth) });
         else dispatch({ type: "remove-top-section" });
       },
     }),
-    [],
+    [mediaWidth],
   );
   return { ...state, ...edits };
 }

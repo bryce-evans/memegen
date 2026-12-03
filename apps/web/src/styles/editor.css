@@ -378,8 +378,20 @@
 .layer-row.selected .layer-row-text {
   border-color: var(--ui-color-primary);
 }
+.layer-style-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--ui-space-2);
+}
+.layer-theme-field {
+  align-items: flex-start;
+}
 .layer-style-presets {
   margin-top: var(--ui-space-2);
+}
+.layer-settings .layer-style-preset.ui-button[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--ui-color-primary);
 }
 .layer-style-preset {
   flex: 0 0 auto;

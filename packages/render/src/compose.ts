@@ -7,7 +7,6 @@ import {
   layoutText,
   layoutTopSection,
   rotatedSize,
-  TOP_SECTION_BACKGROUND,
   topSectionLayer,
   type ImageLayer,
   type Layer,
@@ -129,7 +128,7 @@ export function composeFrame(
   const section: Section = layer ? { layer, ...layoutTopSection(ctx as TextContext, layer, width) } : null;
   const band = section?.bandPx ?? 0;
   if (band > 0) {
-    ctx.fillStyle = TOP_SECTION_BACKGROUND;
+    ctx.fillStyle = layer?.topSection?.dark ? "#000000" : "#ffffff";
     ctx.fillRect(0, 0, width, band);
   }
   ctx.imageSmoothingEnabled = true;

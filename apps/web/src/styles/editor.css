@@ -443,6 +443,31 @@
 }
 .font-select {
   flex: 1;
+  min-width: 0;
+}
+.font-select-trigger,
+.font-select-option {
+  width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.font-select-trigger {
+  justify-content: space-between;
+}
+.font-select > .ui-dropdown-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-1);
+  width: max(100%, 12rem);
+  min-width: 0;
+  max-height: min(20rem, 50dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.font-select-option {
+  justify-content: flex-start;
 }
 .window-row {
   margin-bottom: var(--ui-space-2);

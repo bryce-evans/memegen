@@ -290,6 +290,25 @@ test("plain Arial follows the section theme across repeated transitions and save
   assert.equal(setTopSectionDark(ordinary, true), ordinary);
 });
 
+test("plain bold captions follow the theme after reload without recoloring custom typography or other fonts", () => {
+  const fontAssetId = crypto.randomUUID();
+  const { systemFont: _systemFont, ...base } = newTopSectionLayer(640);
+  const layer = { ...base, fontAssetId };
+  const light = setTopSectionDark(layer, false, fontAssetId);
+  assert.equal(light.color, "#000000");
+  const restored = layerSchema.parse(JSON.parse(JSON.stringify(light)));
+  assert.ok(restored.type === "text");
+  assert.deepEqual(setTopSectionDark(restored, true, fontAssetId), layer);
+  for (const patch of [
+    { color: "#789922" }, { strokeWidth: 0.05 }, { strokeColor: "#123456" },
+    { fontAssetId: crypto.randomUUID() },
+  ]) {
+    const custom = { ...layer, ...patch };
+    const changed = setTopSectionDark(custom, false, fontAssetId);
+    assert.deepEqual(changed, { ...custom, topSection: { ...custom.topSection, dark: false } });
+  }
+});
+
 test("section themes preserve other typography, custom colors, and outlines", () => {
   const base = newTopSectionLayer(640);
   for (const patch of [

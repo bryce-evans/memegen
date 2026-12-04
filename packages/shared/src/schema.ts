@@ -100,7 +100,7 @@ export const textLayerSchema = z.object({
   /** Font asset; null uses the selected system font or fallback family. */
   fontAssetId: z.uuid().nullable(),
   /** Uses installed system fonts without distributing font assets. */
-  systemFont: z.enum(["system", "arial", "arial-bold"]).optional(),
+  systemFont: z.enum(["system", "arial", "arial-bold", "comic-sans"]).optional(),
   /** Max font size as a fraction of media height; text shrinks to fit the box. */
   fontSize: z.number().gt(0).max(TEXT_FONT_SIZE_MAX),
   color,

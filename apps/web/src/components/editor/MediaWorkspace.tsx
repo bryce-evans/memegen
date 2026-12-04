@@ -9,6 +9,7 @@ import {
   resizeImage,
   resizeTextBox,
   rotateTo,
+  setTopSectionHeight,
   type Placement,
   type Sticker,
 } from "@memegen/shared";
@@ -132,8 +133,11 @@ export function MediaWorkspace({ session }: { session: MediaSession }) {
               updateLayer(id, (l) => (l.type === "image" ? resizeImage(l, width) : l));
               placeLayer(id, { x, y });
             }}
-            onResizeText={(id, maxWidth, maxHeight, x, y) => {
-              updateLayer(id, (l) => (l.type === "text" ? resizeTextBox(l, maxWidth, maxHeight) : l));
+            onResizeText={(id, maxWidth, maxHeight, x, y, sectionHeight) => {
+              updateLayer(id, (l) => {
+                if (l.type !== "text") return l;
+                return resizeTextBox(sectionHeight === undefined ? l : setTopSectionHeight(l, sectionHeight), maxWidth, maxHeight);
+              });
               placeLayer(id, { x, y });
             }}
             onRotate={(id, angle) => updateLayer(id, (l) => rotateTo(l, angle))}

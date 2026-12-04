@@ -1,6 +1,6 @@
 import type { Meme, TextLayer } from "@memegen/shared";
 import { expect, scoped, test } from "./test.ts";
-import { apiGet, editFixture, memeIdFromUrl } from "./helpers.ts";
+import { apiGet, download, editFixture, memeIdFromUrl, pngSize } from "./helpers.ts";
 
 test("text boxes: raising the max size grows the box to show it; corner handles resize the box", async ({ page, request }) => {
   const { user } = await editFixture(page, request, scoped("boxer"), "still.png");
@@ -41,6 +41,103 @@ test("text boxes: raising the max size grows the box to show it; corner handles 
   expect(saved.fontSize).toBe(0.2);
   expect(saved.maxWidth).toBeCloseTo(0.48, 1);
   expect(saved.maxHeight).toBeCloseTo(boxHeight, 1);
+});
+
+test("caption boxes: corner drags wrap text and resize the band without changing font size, then survive export and re-edit", async ({ page, request }) => {
+  // Avoid the stage's viewport-height cap so wrapping does not also change its displayed width.
+  await page.setViewportSize({ width: 1280, height: 1600 });
+  const { user } = await editFixture(page, request, scoped("caption-boxer"), "still.png");
+  await page.getByTestId("top-section-toggle").click();
+  const item = page.getByTestId("layer-item").first();
+  await item.getByTestId("layer-settings-toggle").click();
+  // Make the one-line glyph height exceed the stored minimum, as well as testing extra wrapped-line growth.
+  await item.getByTestId("layer-font-size").fill("40");
+  await item.getByTestId("top-section-height").fill("5");
+  const frame = page.getByTestId("text-box-frame");
+  await expect(frame.getByTestId("text-box-handle")).toHaveCount(4);
+  const emptyHeight = (await frame.boundingBox())!.height;
+  await item.getByTestId("layer-text").fill("one two three four five six seven eight nine ten ".repeat(2).trim());
+  await expect.poll(async () => (await frame.boundingBox())!.height).toBeGreaterThan(emptyHeight);
+  const fontSize = await item.getByTestId("layer-font-size").inputValue();
+  const initialHeight = Number(await item.getByTestId("top-section-height").inputValue());
+  const canvas = page.getByTestId("stage-canvas");
+  const before = (await frame.boundingBox())!;
+  const stageBefore = (await canvas.boundingBox())!;
+  const anchorY = (before.y + before.height / 2 - stageBefore.y) / before.height;
+  const corner = frame.getByTestId("text-box-handle").and(page.locator('[data-corner="se"]'));
+  const start = (await corner.boundingBox())!;
+  const from = { x: start.x + start.width / 2, y: start.y + start.height / 2 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x - before.width / 2, from.y, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Math.abs((await frame.boundingBox())!.width - before.width / 2)).toBeLessThanOrEqual(2);
+  await expect.poll(async () => (await frame.boundingBox())!.height).toBeGreaterThan(before.height + 10);
+  const wrapped = (await frame.boundingBox())!;
+  expect(Math.abs(wrapped.x - before.x)).toBeLessThanOrEqual(2);
+  await expect(item.getByTestId("layer-font-size")).toHaveValue(fontSize);
+  await expect(item.getByTestId("top-section-height")).toHaveValue(String(initialHeight));
+
+  // Vertical corner movement changes the minimum band height, not the ignored maxHeight or font reference.
+  const stageWrapped = (await canvas.boundingBox())!;
+  const lower = (await corner.boundingBox())!;
+  const lowerFrom = { x: lower.x + lower.width / 2, y: lower.y + lower.height / 2 };
+  await page.mouse.move(lowerFrom.x, lowerFrom.y);
+  await page.mouse.down();
+  await page.mouse.move(lowerFrom.x, lowerFrom.y);
+  await expect(item.getByTestId("top-section-height")).toHaveValue(String(initialHeight));
+  const stationary = (await frame.boundingBox())!;
+  expect(Math.abs(stationary.y - wrapped.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(stationary.height - wrapped.height)).toBeLessThanOrEqual(1);
+  await page.mouse.move(lowerFrom.x, lowerFrom.y + stageWrapped.width / 10, { steps: 5 });
+  await page.mouse.up();
+  const resizedHeight = Number(await item.getByTestId("top-section-height").inputValue());
+  expect(resizedHeight).toBeGreaterThan(initialHeight + 10);
+  await expect(item.getByTestId("layer-font-size")).toHaveValue(fontSize);
+  await expect.poll(async () => (await frame.boundingBox())!.height).toBeGreaterThan(wrapped.height + stageWrapped.width * 0.08);
+  const resized = (await frame.boundingBox())!;
+  expect(resized.height - wrapped.height).toBeLessThanOrEqual(stageWrapped.width * 0.12);
+  const stageResized = (await canvas.boundingBox())!;
+  const widthFraction = resized.width / stageResized.width;
+  const previewAspect = stageResized.height / stageResized.width;
+  expect((resized.y + resized.height / 2 - stageResized.y) / resized.height).toBeCloseTo(anchorY, 2);
+
+  await page.getByTestId("meme-title").fill("E2E resized caption");
+  await page.getByTestId("save-draft").click();
+  const id = await memeIdFromUrl(page);
+  const meme = await apiGet<Meme>(request, `/api/memes/${id}`, user);
+  const saved = meme.layers[0] as TextLayer;
+  expect(saved.maxWidth).toBeCloseTo(widthFraction, 2);
+  expect(Math.round(saved.topSection!.height * 100)).toBe(resizedHeight);
+  expect(saved.y).toBeCloseTo(anchorY, 2);
+  expect(Math.round(saved.fontSize * saved.topSection!.fontHeight! * 640)).toBe(Number(fontSize));
+  for (const value of [saved.maxWidth, saved.maxHeight, saved.topSection!.height, saved.topSection!.fontHeight!]) {
+    expect(Number.isFinite(value)).toBe(true);
+    expect(value).toBeGreaterThan(0);
+    expect(value).toBeLessThanOrEqual(1);
+  }
+  const output = pngSize(await download(request, meme.outputAsset));
+
+  await page.goto(`/create?meme=${id}`);
+  await expect(canvas).toHaveAttribute("data-ready", "true");
+  await item.getByTestId("layer-settings-toggle").click();
+  await item.getByTestId("layer-text").click();
+  await expect(item.getByTestId("layer-font-size")).toHaveValue(fontSize);
+  await expect(item.getByTestId("top-section-height")).toHaveValue(String(resizedHeight));
+  await expect(frame.getByTestId("text-box-handle")).toHaveCount(4);
+  await expect.poll(async () => (await frame.boundingBox())!.width / (await canvas.boundingBox())!.width).toBeCloseTo(widthFraction, 2);
+  await expect.poll(async () => {
+    const stage = (await canvas.boundingBox())!;
+    return stage.height / stage.width;
+  }).toBeCloseTo(previewAspect, 2);
+
+  // Compare at the export's raster size: font/line-height rounding differs across resolutions.
+  await canvas.evaluate((element, width) => {
+    (element as HTMLCanvasElement).style.width = `${width / window.devicePixelRatio}px`;
+  }, output.width);
+  await expect.poll(() => canvas.evaluate((element) => [
+    (element as HTMLCanvasElement).width, (element as HTMLCanvasElement).height,
+  ])).toEqual([output.width, output.height]);
 });
 
 test("text boxes: the selected box's handle rotates it; ⌘⌫ removes the box rather than clearing its text", async ({ page, request }) => {

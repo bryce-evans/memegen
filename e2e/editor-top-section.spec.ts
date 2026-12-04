@@ -30,8 +30,7 @@ test("top section: dark and light themes preserve text colors, save, export, and
   await expect(settings.getByTestId("layer-font-size")).toHaveValue("25");
   await settings.getByTestId("top-section-height").fill("10");
   await expect.poll(() => stageAspect(page)).toBeCloseTo((480 + 64) / 640, 2);
-  const fontNames = await settings.getByTestId("layer-font").evaluate((element) =>
-    Array.from((element as HTMLSelectElement).options, (option) => option.text));
+  const fontNames = await settings.getByTestId(/^font-option-/).allTextContents();
   expect(fontNames.filter((name) => name === "Arial")).toEqual(["Arial"]);
   expect(fontNames.slice(0, 2)).toEqual(["Arial", "Arial Bold"]);
   expect(fontNames).toEqual([...fontNames].sort((a, b) => a.localeCompare(b)));
@@ -110,7 +109,7 @@ test("top section: dark and light themes preserve text colors, save, export, and
   await expect(dark).toHaveAttribute("aria-pressed", "true");
   await expect(settings.getByTestId("top-section-height")).toHaveValue("30");
   await expect(settings.getByTestId("layer-font-size")).toHaveValue(initialSize);
-  await expect(settings.getByTestId("layer-font")).toHaveValue("arial");
+  await expect(settings.getByTestId("layer-font")).toHaveAttribute("data-value", "arial");
   await settings.getByTestId("layer-text").fill("BIG");
   await settings.getByTestId("layer-font-size").press("Home");
   await expect(settings.getByTestId("layer-font-size")).toHaveValue("8");
@@ -160,24 +159,27 @@ test("top section: a layer on the media drags all the way up through a band tall
     .toBeLessThan(2);
 });
 
-test("swatch backgrounds follow the theme while only selected Arial text changes color", async ({ page, request }) => {
+test("caption presets are ordered and monochrome styles follow the theme without recoloring greentext", async ({ page, request }) => {
   await editFixture(page, request, scoped("arial-theme"), "still.png");
   await page.getByTestId("top-section-toggle").click();
   const item = page.getByTestId("layer-item").first();
   await item.getByTestId("layer-settings-toggle").click();
+  await expect.poll(() => item.getByTestId(/^layer-preset-(?!sample-)/).evaluateAll((elements) =>
+    elements.map((element) => element.getAttribute("data-testid")))).toEqual([
+      "layer-preset-arial", "layer-preset-black", "layer-preset-greentext",
+    ]);
   const arial = item.getByTestId("layer-preset-arial");
   const light = item.getByTestId("top-section-light");
   const dark = item.getByTestId("top-section-dark");
   const color = item.getByTestId("layer-color");
   const sample = item.getByTestId("layer-preset-sample-arial");
-  const otherSwatches = () => item.getByTestId(/^layer-preset-sample-(?!arial$)/).evaluateAll((elements) =>
+  const otherSwatches = () => item.getByTestId("layer-preset-sample-greentext").evaluateAll((elements) =>
     elements.map((element) => {
       const style = getComputedStyle(element);
       return [style.color, style.webkitTextStroke];
     }));
   const swatchBackgrounds = () => item.getByTestId(/^layer-preset-sample-/).evaluateAll((elements) =>
     [...new Set(elements.map((element) => getComputedStyle(element).backgroundColor))]);
-  await expect(item.getByTestId(/^layer-preset-/).first()).toHaveAttribute("data-testid", "layer-preset-arial");
   await expect(arial).toHaveAttribute("aria-pressed", "true");
   await expect(sample).toHaveCSS("color", "rgb(255, 255, 255)");
   await expect.poll(swatchBackgrounds).toEqual(["rgb(0, 0, 0)"]);
@@ -199,6 +201,20 @@ test("swatch backgrounds follow the theme while only selected Arial text changes
   await expect(item.getByTestId("layer-style")).toHaveValue("upper");
   await expect(item.getByTestId("layer-font-size")).toHaveValue("40");
 
+  const bold = item.getByTestId("layer-preset-black");
+  const boldSample = item.getByTestId("layer-preset-sample-black");
+  await expect(boldSample).toHaveCSS("color", "rgb(255, 255, 255)");
+  await bold.click();
+  await expect(color).toHaveValue("#ffffff");
+  await expect(bold).toHaveAttribute("aria-pressed", "true");
+  await light.click();
+  await expect(boldSample).toHaveCSS("color", "rgb(0, 0, 0)");
+  await expect(color).toHaveValue("#000000");
+  await expect(bold).toHaveAttribute("aria-pressed", "true");
+  await dark.click();
+  await expect(color).toHaveValue("#ffffff");
+  await expect(bold).toHaveAttribute("aria-pressed", "true");
+
   // Regular Arial greentext is not the monochrome Arial preset.
   await item.getByTestId("layer-preset-greentext").click();
   await light.click();
@@ -216,8 +232,10 @@ test("swatch backgrounds follow the theme while only selected Arial text changes
     ["layer-stroke-color", "#123456"], ["layer-stroke-width", "5"],
   ]) {
     await arial.click();
-    if (field === "layer-font") await item.getByTestId(field!).selectOption(value!);
-    else await item.getByTestId(field!).fill(value!);
+    if (field === "layer-font") {
+      await item.getByTestId("layer-font").click();
+      await item.getByTestId(`font-option-${value}`).click();
+    } else await item.getByTestId(field!).fill(value!);
     await expect(arial).toHaveAttribute("aria-pressed", "false");
     const customColor = await color.inputValue();
     await light.click();

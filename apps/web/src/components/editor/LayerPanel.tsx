@@ -97,9 +97,9 @@ const STYLE_PRESETS = [
   { id: "impact", label: "Impact uppercase", sample: "AA", font: "Impact", color: "#ffffff", strokeWidth: 0.08, textStyle: "upper" },
   { id: "caption", label: "Yellow caption", sample: "Aa", font: "Arial Bold", color: "#f5f2a6", strokeWidth: 0.05, textStyle: "none" },
   { id: "bright-yellow", label: "Bright yellow Arial", sample: "Aa", font: "Arial Bold", color: "#ffff00", strokeWidth: 0.05, textStyle: "none" },
-  { id: "greentext", label: "4chan greentext", sample: ">A", font: "Arial", color: "#789922", strokeWidth: 0, textStyle: "none" },
   { id: "white", label: "White sans serif with thin outline", sample: "Aa", font: "Noto Sans Bold", color: "#ffffff", strokeWidth: 0.05, textStyle: "none" },
   { id: "black", label: "Black sans serif without outline", sample: "Aa", font: "Noto Sans Bold", color: "#000000", strokeWidth: 0, textStyle: "none" },
+  { id: "greentext", label: "4chan greentext", sample: ">A", font: "Arial", color: "#789922", strokeWidth: 0, textStyle: "none" },
 ] as const;
 
 export function LayerPanel(props: LayerPanelProps) {
@@ -114,6 +114,7 @@ export function LayerPanel(props: LayerPanelProps) {
     const style: PresetStyle = { fontAssetId, systemFont, color: preset.color, strokeColor: "#000000", strokeWidth: preset.strokeWidth, textStyle: preset.textStyle };
     return { ...preset, style, available: preset.id !== "impact" || fontAssetId !== null };
   }), [fonts]);
+  const boldFontAssetId = presets.find(({ id }) => id === "black")!.style.fontAssetId ?? undefined;
   const textFields = useRef(new Map<string, HTMLTextAreaElement>());
   const topSection = topSectionLayer(layers);
   const labels = layerLabels(layers);
@@ -307,15 +308,18 @@ export function LayerPanel(props: LayerPanelProps) {
                       <Field as="div" label="Quick Styles">
                       <Inline className="layer-style-presets" gap="xs" role="group" aria-label={`${name} text style`}>
                         {presets.map(({ id, label, sample, style: presetStyle, available }) => {
-                          const style = id === "arial" && layer.topSection && !layer.topSection.dark
-                            ? { ...presetStyle, color: "#000000" }
+                          if (layer.topSection && (id === "impact" || id === "caption" || id === "bright-yellow" || id === "white")) return null;
+                          if (!layer.topSection && id === "greentext") return null;
+                          const style = (id === "arial" || id === "black") && layer.topSection
+                            ? { ...presetStyle, color: layer.topSection.dark ? "#ffffff" : "#000000" }
                             : presetStyle;
+                          const presetLabel = id === "black" && layer.topSection ? "Bold sans serif without outline" : label;
                           return (
                           <Button
                             key={id}
                             className="layer-style-preset"
-                            aria-label={label}
-                            title={available ? label : "The Impact font is not installed"}
+                            aria-label={presetLabel}
+                            title={available ? presetLabel : "The Impact font is not installed"}
                             data-testid={`layer-preset-${id}`}
                             disabled={!available}
                             pressed={available && (id === "arial" ? isPlainArialStyle(layer) : (
@@ -357,7 +361,7 @@ export function LayerPanel(props: LayerPanelProps) {
                               style={{ color: "var(--ui-color-theme-light-icon)", background: "var(--ui-color-theme-light-bg)" }}
                               pressed={!layer.topSection.dark}
                               data-testid="top-section-light"
-                              onClick={() => onUpdate(layer.id, (l) => l.type === "text" ? setTopSectionDark(l, false) : l)}
+                              onClick={() => onUpdate(layer.id, (l) => l.type === "text" ? setTopSectionDark(l, false, boldFontAssetId) : l)}
                             >
                               <Icon name="sun" />
                             </IconButton>
@@ -368,7 +372,7 @@ export function LayerPanel(props: LayerPanelProps) {
                               style={{ color: "var(--ui-color-theme-dark-icon)", background: "var(--ui-color-theme-dark-bg)" }}
                               pressed={Boolean(layer.topSection.dark)}
                               data-testid="top-section-dark"
-                              onClick={() => onUpdate(layer.id, (l) => l.type === "text" ? setTopSectionDark(l, true) : l)}
+                              onClick={() => onUpdate(layer.id, (l) => l.type === "text" ? setTopSectionDark(l, true, boldFontAssetId) : l)}
                             >
                               <Icon name="moon" />
                             </IconButton>
@@ -456,7 +460,7 @@ function TextLayerSettings(props: SettingsProps<TextLayer> & { fonts: Asset[] })
           value={layer.fontAssetId ?? layer.systemFont ?? null}
           fonts={fonts}
           fallbackFont={section ? "arial" : undefined}
-          onChange={(font) => set(font === "system" || font === "arial-bold" || font === "arial" ? { fontAssetId: null, systemFont: font } : { fontAssetId: font, systemFont: undefined })}
+          onChange={(font) => set(font === "system" || font === "arial-bold" || font === "arial" || font === "comic-sans" ? { fontAssetId: null, systemFont: font } : { fontAssetId: font, systemFont: undefined })}
         />
         <SelectField
           label="Case"

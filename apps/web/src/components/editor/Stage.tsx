@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { composedSize, composeFrame, type AssetImages, type DecodedMedia, type LayerBox } from "@memegen/render";
-import { layerArea, layerLabels, layerStateAt, resizeImage, resizeTextBox, type ImageLayer, type Layer, type TextLayer } from "@memegen/shared";
+import {
+  layerArea, layerLabels, layerStateAt, layoutTopSection, resizeImage, resizeTextBox, setTopSectionHeight,
+  TOP_SECTION_HEIGHT_MAX, TOP_SECTION_HEIGHT_MIN, type ImageLayer, type Layer, type TextLayer,
+} from "@memegen/shared";
 import { Alert, cx } from "@memegen/ui";
 import { useCanvasScale } from "./useCanvasScale.ts";
 
@@ -23,9 +26,10 @@ export interface StageProps {
   onResize: (id: string, width: number, x: number, y: number) => void;
   /**
    * Resize a text layer's box to `maxWidth`×`maxHeight` (fractions of the media) with its center at (x, y) fractions,
-   * so the corner opposite the dragged one stays put; the caller clamps the position.
+   * so the corner opposite the dragged one stays put; the caller clamps the position. Captions instead resize their
+   * minimum band height (`sectionHeight`, a fraction of media width), keeping their normalized vertical anchor.
    */
-  onResizeText: (id: string, maxWidth: number, maxHeight: number, x: number, y: number) => void;
+  onResizeText: (id: string, maxWidth: number, maxHeight: number, x: number, y: number, sectionHeight?: number) => void;
   /** Rotate a layer to `angle` degrees clockwise; the caller normalizes. */
   onRotate: (id: string, angle: number) => void;
   /** A text layer's box was pressed: focus its text field so typing edits it. */
@@ -45,6 +49,7 @@ type Drag = { id: string; pointerId: number } & (
   | { kind: "move"; startX: number; startY: number; x0: number; y0: number }
   | { kind: "scale"; ox: number; oy: number; dx: number; dy: number; p0: number; width0: number }
   | { kind: "box"; ox: number; oy: number; sx: number; sy: number; angle: number }
+  | { kind: "caption-box"; startX: number; startY: number; displayWidth: number; width0: number; height0: number; visibleBaseHeight: number; x0: number; y0: number; sx: number; sy: number; angle: number }
   | { kind: "rotate"; cx: number; cy: number; a0: number; angle0: number }
 );
 
@@ -165,6 +170,28 @@ export function Stage({
     e.currentTarget.setPointerCapture(e.pointerId);
   }
 
+  /** Captions resize wrapping width and minimum band height; extra lines still grow the band automatically. */
+  function startCaptionBox(e: PointerEvent<HTMLDivElement>, layer: TextLayer, corner: Corner) {
+    e.stopPropagation();
+    e.preventDefault();
+    const ctx = canvasRef.current?.getContext("2d");
+    if (displayWidth <= 0 || !layer.topSection || !ctx) return;
+    const state = layerStateAt(layer, t);
+    const { layout, bandPx } = layoutTopSection(ctx, layer, pixelWidth);
+    const oneLine = Math.ceil(layout.lineHeightPx) + layout.pad * 2;
+    // The visible band includes extra wrapped lines. Remove those to recover its effective one-line base, which
+    // may exceed the stored minimum for large glyphs; starting there avoids a dead zone on downward drags.
+    const visibleBaseHeight = (bandPx - Math.max(0, layout.height - oneLine)) / pixelWidth;
+    drag.current = {
+      kind: "caption-box", id: layer.id, pointerId: e.pointerId,
+      startX: e.clientX, startY: e.clientY, displayWidth, width0: layer.maxWidth, height0: layer.topSection.height,
+      visibleBaseHeight,
+      x0: state.x, y0: state.y, sx: corner === "ne" || corner === "se" ? 1 : -1,
+      sy: corner === "se" || corner === "sw" ? 1 : -1, angle: (layer.angle * Math.PI) / 180,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+
   /** Start rotating (the handle above the box) around the layer's center. */
   function startRotate(e: PointerEvent<HTMLDivElement>, layer: Layer, box: LayerBox) {
     e.stopPropagation();
@@ -203,6 +230,26 @@ export function Stage({
       const cx = d.ox + (k * d.dx) / 2;
       const cy = d.oy + (k * d.dy) / 2;
       onResize(d.id, width, cx / area.width, (cy - area.top) / area.height);
+      return;
+    }
+    if (d.kind === "caption-box") {
+      const ctx = canvasRef.current?.getContext("2d");
+      if (!ctx || layer.type !== "text") return;
+      // Use the gesture's original display scale: wrapping can change the stage's aspect and displayed width.
+      const cos = Math.cos(d.angle);
+      const sin = Math.sin(d.angle);
+      const dx = (e.clientX - d.startX) / d.displayWidth;
+      const dy = (e.clientY - d.startY) / d.displayWidth;
+      const heightDelta = d.sy * (-dx * sin + dy * cos);
+      // A stationary pointer or pure width resize must not promote the stored minimum to the visible glyph height.
+      const height = heightDelta === 0 ? d.height0
+        : Math.min(TOP_SECTION_HEIGHT_MAX, Math.max(TOP_SECTION_HEIGHT_MIN, d.visibleBaseHeight + heightDelta));
+      const sized = resizeTextBox(setTopSectionHeight(layer, height), d.width0 + d.sx * (dx * cos + dy * sin), layer.maxHeight);
+      const shift = d.sx * (sized.maxWidth - d.width0) / 2;
+      const { bandPx } = layoutTopSection(ctx, sized, pixelWidth);
+      // Keep the opposite horizontal side fixed. The vertical anchor follows the growing band rather than pinning
+      // an absolute corner, which could push wrapped lines outside it. Preserve the independent font reference.
+      onResizeText(d.id, sized.maxWidth, sized.maxHeight, d.x0 + shift * cos, d.y0 + shift * sin * pixelWidth / bandPx, height);
       return;
     }
     if (d.kind === "box") {
@@ -300,13 +347,13 @@ export function Stage({
           );
         })}
         {!preview && boxes.map((box) => {
-          // The selected text layer's box (its text shrinks to fit it), with corner handles to resize it and a handle
-          // above it to rotate it. The top section's text fills its band, so it has neither.
+          // Caption frames follow their actual growing band; their corners resize wrapping width and minimum band
+          // height rather than maxHeight (which the shared caption layout deliberately ignores).
           const layer = layers.find((l) => l.id === box.layerId);
-          if (box.layerId !== selectedId || layer?.type !== "text" || layer.topSection) return null;
+          if (box.layerId !== selectedId || layer?.type !== "text") return null;
           const area = layerArea(layer, pixelWidth, pixelHeight, pixelHeight - mediaPixelHeight);
           const frameW = layer.maxWidth * area.width;
-          const frameH = layer.maxHeight * area.height;
+          const frameH = layer.topSection ? area.height : layer.maxHeight * area.height;
           return (
             <div
               key={`${box.layerId}-frame`}
@@ -326,14 +373,14 @@ export function Stage({
                   className={cx("transform-handle", "scale", corner)}
                   data-testid="text-box-handle"
                   data-corner={corner}
-                  title="Drag to resize the text box"
-                  onPointerDown={(e) => startBox(e, layer, box, frameW, frameH, corner)}
+                  title={layer.topSection ? "Drag to resize caption width and minimum band height" : "Drag to resize the text box"}
+                  onPointerDown={(e) => layer.topSection ? startCaptionBox(e, layer, corner) : startBox(e, layer, box, frameW, frameH, corner)}
                   onPointerMove={moveDrag}
                   onPointerUp={endDrag}
                   onPointerCancel={endDrag}
                 />
               ))}
-              <div
+              {!layer.topSection && <div
                 className="transform-handle rotate"
                 data-testid="text-box-rotate-handle"
                 title="Drag to rotate (Shift snaps to 15°)"
@@ -341,7 +388,7 @@ export function Stage({
                 onPointerMove={moveDrag}
                 onPointerUp={endDrag}
                 onPointerCancel={endDrag}
-              />
+              />}
             </div>
           );
         })}

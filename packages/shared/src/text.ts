@@ -29,6 +29,14 @@ export const MIN_FONT_PX = 6;
 /** The top section's text is Arial unless the layer picks a font asset. */
 export const TOP_SECTION_FONT_FAMILY = "Arial, Helvetica, sans-serif";
 
+/** Installed font stacks shared by canvas rendering and font-picker previews. */
+export const SYSTEM_FONT_FAMILIES: Record<NonNullable<TextLayer["systemFont"]>, string> = {
+  system: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+  arial: TOP_SECTION_FONT_FAMILY,
+  "arial-bold": TOP_SECTION_FONT_FAMILY,
+  "comic-sans": '"Comic Sans MS", "Comic Sans", cursive',
+};
+
 /** CSS family name a font asset is registered under via FontFace. */
 export function fontFamilyFor(fontAssetId: string | null): string {
   return fontAssetId ? `mg-${fontAssetId}` : FALLBACK_FONT_FAMILY;
@@ -103,9 +111,7 @@ function wrapLines(ctx: TextContext, text: string, maxW: number): string[] {
 
 function measure(ctx: TextContext, layer: TextLayer, text: string, fontPx: number, boxW: number): TextLayout {
   // Keep the Arial fallback for saved sections without an explicit system font.
-  const family = layer.systemFont === "system"
-    ? 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
-    : TOP_SECTION_FONT_FAMILY;
+  const family = layer.systemFont ? SYSTEM_FONT_FAMILIES[layer.systemFont] : TOP_SECTION_FONT_FAMILY;
   const font = layer.fontAssetId === null && layer.systemFont
     ? `${layer.systemFont === "arial-bold" ? "bold " : ""}${fontPx}px ${family}`
     : cssFont(layer.fontAssetId, fontPx, layer.topSection ? TOP_SECTION_FONT_FAMILY : FALLBACK_FONT_FAMILY);

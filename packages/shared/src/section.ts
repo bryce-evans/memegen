@@ -40,13 +40,16 @@ export function isPlainArialStyle(layer: TextLayer): boolean {
     && layer.color === color && layer.strokeColor === "#000000" && layer.strokeWidth === 0;
 }
 
-/** Only plain monochrome Arial follows the band theme; other presets and custom colors stay fixed. */
-export function setTopSectionDark(layer: TextLayer, dark: boolean): TextLayer {
+/** Plain Arial and the supplied bold font follow the band theme; custom colors and outlines stay fixed. */
+export function setTopSectionDark(layer: TextLayer, dark: boolean, boldFontAssetId?: string): TextLayer {
   if (!layer.topSection || Boolean(layer.topSection.dark) === dark) return layer;
+  const plainBold = boldFontAssetId !== undefined && layer.fontAssetId === boldFontAssetId
+    && layer.systemFont === undefined && layer.color === (layer.topSection.dark ? "#ffffff" : "#000000")
+    && layer.strokeColor === "#000000" && layer.strokeWidth === 0;
   return {
     ...layer,
     topSection: { ...layer.topSection, dark },
-    color: isPlainArialStyle(layer) ? (dark ? "#ffffff" : "#000000") : layer.color,
+    color: isPlainArialStyle(layer) || plainBold ? (dark ? "#ffffff" : "#000000") : layer.color,
   };
 }
 

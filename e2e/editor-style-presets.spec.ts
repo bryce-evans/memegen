@@ -28,7 +28,6 @@ test("text style presets render without changing captions or placement; advanced
     { id: "arial", fontAssetId: null, systemFont: "arial", color: "#ffffff", strokeWidth: 0, textStyle: "none" },
     { id: "caption", fontAssetId: null, systemFont: "arial-bold", color: "#f5f2a6", strokeWidth: 0.05, textStyle: "none" },
     { id: "bright-yellow", fontAssetId: null, systemFont: "arial-bold", color: "#ffff00", strokeWidth: 0.05, textStyle: "none" },
-    { id: "greentext", fontAssetId: null, systemFont: "arial", color: "#789922", strokeWidth: 0, textStyle: "none" },
     { id: "white", fontAssetId: fonts["Noto Sans Bold"]!, color: "#ffffff", strokeWidth: 0.05, textStyle: "none" },
     { id: "black", fontAssetId: fonts["Noto Sans Bold"]!, color: "#000000", strokeWidth: 0, textStyle: "none" },
   ];
@@ -47,12 +46,13 @@ test("text style presets render without changing captions or placement; advanced
     await expect(item.getByTestId("layer-settings")).toHaveCount(0);
     await expect(item.getByTestId(`layer-preset-${style.id}`)).toHaveCount(0);
     await item.getByTestId("layer-settings-toggle").click();
+    await expect(item.getByTestId("layer-preset-greentext")).toHaveCount(0);
     const before = await stagePixels(page);
     await item.getByTestId(`layer-preset-${style.id}`).click();
     await expect.poll(() => stagePixels(page)).not.toBe(before);
     await expect(item.getByTestId("layer-text")).toHaveValue(layers[i]!.text);
     await expect(item.getByTestId(`layer-preset-${style.id}`)).toHaveAttribute("aria-pressed", "true");
-    await expect(item.getByTestId("layer-font")).toHaveValue(style.systemFont ?? style.fontAssetId!);
+    await expect(item.getByTestId("layer-font")).toHaveAttribute("data-value", style.systemFont ?? style.fontAssetId!);
     await expect(item.getByTestId("font-upload")).toHaveCount(0);
     await expect(item.getByTestId("layer-color")).toHaveValue(style.color);
     await expect(item.getByTestId("layer-stroke-color")).toHaveValue("#000000");

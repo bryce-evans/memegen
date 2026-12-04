@@ -139,7 +139,7 @@ Mr. Incredible's `online/5mir21panels` pack contains 15 choices: its two origina
 
 The built-in Drake Hotline Bling (Panels) entry is retired in favor of the existing Drake template. Reseeding unlists only the managed retired entry; user-created Drake packs and existing panel memes remain untouched.
 
-The four catalog roles are `impact` → Impact, `sans` → Noto Sans Bold, `thin` → Titillium Web SemiBold, and `comic` → Kalam. The checkout also imports Titillium Web Black and Noto Sans Hebrew Bold for source aliases/variations. `fonts.ts` owns filenames, display identities, aliases, and catalog roles; preview-only synthetic asset IDs stay in `preview.ts`. Checkout's default thick caption alias is deliberately mapped to Impact.
+The four catalog roles are `impact` → Impact, `sans` → Noto Sans Bold, `thin` → Titillium Web (the SemiBold file), and `comic` → Kalam. The checkout also imports Titillium Web Black for source aliases/variations. Hebrew source aliases resolve to Noto Sans Bold rather than importing a separate font. `fonts.ts` owns filenames, display identities, aliases, and catalog roles; preview-only synthetic asset IDs stay in `preview.ts`. Checkout's default thick caption alias is deliberately mapped to Impact.
 
 Movie subtitles use pale cream-yellow (`#f5f2a6`) Noto Sans with a thin black outline and original casing. Catalog dialogue sizes are approximately 7% of each panel's height, stored image-relative rather than inferred during rendering. Explicit white captions and Impact headings retain source styling.
 

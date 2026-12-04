@@ -225,4 +225,6 @@ Commit `.gitattributes`, the published video, its preview, and the README togeth
 
 ## Fonts and licensing
 
-The seed imports Impact (licensed for this project) and the SIL OFL fonts Titillium Web, Noto Sans, Noto Sans Hebrew, and Kalam. It skips the proprietary Segoe UI, Tahoma, and HG Mincho. Fonts are supplied by the installation; user font uploads are not allowed.
+The seed imports Impact (licensed for this project) and the SIL OFL fonts Titillium Web, Noto Sans, and Kalam. Titillium Web uses the SemiBold file under the shorter display name; Titillium Web Black remains a separate choice. It skips the proprietary Segoe UI, Tahoma, and HG Mincho. Fonts are supplied by the installation; user font uploads are not allowed.
+
+Migration 022 replaces saved Noto Sans Hebrew Bold layer references with installed Noto Sans Bold, removes the redundant asset metadata, and shortens the existing Titillium Web SemiBold display name. It requires Noto Sans Bold to be installed when retiring Hebrew assets; provider files are left untouched.

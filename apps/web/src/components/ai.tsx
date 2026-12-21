@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { decodeMedia, ensureLayerFonts, ensureLayerImages, exportMeme, exportPanels, loadAssetImages, panelSetGrid } from "@memegen/render";
-import { extensionForMime, MAX_TAGS, MEME_TITLE_MAX_LENGTH, panelExportSize, TEXT_MAX_LENGTH, type Asset, type Template } from "@memegen/shared";
+import { extensionForMime, MAX_TAGS, MEME_TITLE_MAX_LENGTH, panelExportSize, TEXT_MAX_LENGTH, type Asset, type Template, type UploadLimits } from "@memegen/shared";
 import { Button, Icon, Inline, Panel, Spinner, Stack, Text, TextArea, TextField } from "@memegen/ui";
 import { assetUrl, countTemplates, createTemplate, fetchAssetBlob, getLimits, listFonts, listTemplates, uploadAsset } from "../api.ts";
 import { useAiSettings } from "../aiSettings.ts";
 import { useUser } from "../auth.tsx";
-import { fileSlug, nameFromFile } from "../media.ts";
+import { downloadBlob, fileSlug, nameFromFile } from "../media.ts";
 import { useAction } from "../useAction.ts";
 import { useAsync } from "../useAsync.ts";
 import { useDebounced } from "../useDebounced.ts";
@@ -21,17 +21,9 @@ import { useTemplateSearchPlaceholder } from "./templates.tsx";
 /** Template search results shown under the Creator's search field. */
 const PICKER_LIMIT = 6;
 
-/** One line of a box's text: line breaks would split it in the directions. */
-const oneLine = (text: string) => text.replace(/\s*\n\s*/g, " ");
-
-/**
- * The Describe field's placeholder for a template: each text box's text after its label (the top section's first, as
- * its layer is), so the agent knows which box each part goes in. Templates without boxes get the editor's own defaults.
- */
-function startingText(template: Template): string {
-  return draftTarget(initialDraft(template, null))
-    .boxes.map((b) => `${b.label}: ${oneLine(b.text)}`)
-    .join("\n");
+/** Compact directions example for optional AI assistance. */
+function startingText(current: CreatorDraft): string {
+  return draftTarget(current).boxes.map((box) => `${box.label}: ${box.text.replace(/\s*\n\s*/g, " ")}`).join("\n");
 }
 
 /** Every browsable template has an editable draft, including panel packs. */
@@ -42,18 +34,9 @@ async function randomTemplate(): Promise<Template | null> {
 }
 
 
-/** The Creator's actions: ask the agent, open the result in the editor, or post it. */
-type Action = "update" | "editor" | "publish";
+type Action = "update" | "editor" | "publish" | "download";
 
-/**
- * Create page, top: a template (a random one to begin with) shown on a canvas, and directions for the meme (starting
- * as the template's own text). Update sends the directions to the user's Agent Provider as a `quick-creator/2`
- * request on the canvas's current state; its `ADD_TEXT` actions rewrite the text boxes (never their placement or
- * timing), and its `UPDATE_IMAGE`, only offered for single media with an Image Generator set, goes to that generator. The canvas then
- * shows the result, and another Update builds on it. Full editor opens the result (or the template as is) in the
- * editor; Publish renders and posts it with the user's title and the template's tags, once an Update made one. An edited image
- * is uploaded only then, becoming a new template like any new media.
- */
+/** Manual captions, preview and export share a complete draft with optional AI assistance and the full editor. */
 export function AiCreator() {
   const user = useUser();
   const navigate = useNavigate();
@@ -64,19 +47,23 @@ export function AiCreator() {
   const [draft, setDraft] = useState<CreatorDraft | null>(null);
   const [description, setDescription] = useState("");
   const [title, setTitle] = useState("");
-  // The Describe field's placeholder for the chosen template: its boxes' own text, never sent as directions.
-  const [initial, setInitial] = useState("");
+  const [showAi, setShowAi] = useState(false);
+  const aiId = useId();
   const [step, setStep] = useState("");
   const [action, setAction] = useState<Action | null>(null);
   const q = useDebounced(search.trim(), 300);
   const results = useAsync(`ai-templates:${q}`, () => (q ? listTemplates({ q, limit: PICKER_LIMIT }) : Promise.resolve(null)));
   const start = useAsync("ai-random-template", randomTemplate);
   const searchPlaceholder = useTemplateSearchPlaceholder();
+  const fonts = useAsync("creator-fonts", listFonts);
+  const current = useMemo(() => draft ?? (source && (source.kind === "multi" || fonts.data)
+    ? initialDraft(source, defaultFontId(fonts.data?.items ?? []))
+    : null), [draft, source, fonts.data]);
+  const boxes = current ? draftTarget(current).boxes : [];
+  const initial = current ? startingText(current) : "";
   const create = useAction();
   const words = description.trim();
-  // Update needs the Agent Provider and typed directions other than the placeholder's own text; Publish needs an
-  // Update's result and a nonblank title; Full editor needs neither (the template opens as is).
-  const canUpdate = source !== null && agent !== null && words !== "" && words !== initial.trim();
+  const canUpdate = current !== null && agent !== null && words !== "" && words !== initial.trim();
 
   // Focus hands control to the user before typing starts; a late random template must not change their field.
   const touched = useRef(false);
@@ -86,7 +73,7 @@ export function AiCreator() {
     setDraft(null);
     setSearch(template.name);
     setDescription("");
-    setInitial(startingText(template));
+    create.setError(null);
   }
 
   // Begin with the random template, unless the user got there first.
@@ -94,6 +81,13 @@ export function AiCreator() {
   useEffect(() => {
     if (random && !touched.current) choose(random);
   }, [random]);
+
+  function editCaption(id: string, text: string) {
+    if (!current || create.busy) return;
+    setDraft(current.kind === "panels"
+      ? { ...current, updates: current.updates + 1, panels: { ...current.panels, panels: current.panels.panels.map((panel) => panel.id === id ? { ...panel, text } : panel) } }
+      : { ...current, updates: current.updates + 1, layers: current.layers.map((layer) => layer.id === id && layer.type === "text" ? { ...layer, text } : layer) });
+  }
 
 
   /** Upload an edited image as new media, named after its prompt. */
@@ -113,33 +107,41 @@ export function AiCreator() {
     if (!signal.aborted) navigate(`/create?newTemplate=${asset.id}`, { state });
   }
 
-  /**
-   * Render the draft with the export's own pipeline and post it with the user's title and the template's tags. An edited image
-   * is saved as a new template first (as the Template Editor would, with the draft's boxes as its defaults).
-   */
+  /** Download and publication render the same draft; rendering alone never uploads or creates records. */
+  async function render(from: Template, content: CreatorDraft, limits: UploadLimits, signal: AbortSignal) {
+    setStep("Rendering…");
+    signal.throwIfAborted();
+    if (content.kind === "panels") {
+      const images = await loadAssetImages(from.panels!.pack.map((asset) => asset.id), assetUrl);
+      signal.throwIfAborted();
+      return exportPanels(content.panels, images, panelExportSize(panelSetGrid(content.panels, images), limits));
+    }
+    const { layers, image } = content;
+    const kind = image ? "image" : from.asset.kind;
+    if (kind === "font") throw new Error("template asset is a font, not media");
+    const media = await decodeMedia(image?.blob ?? (await fetchAssetBlob(from.asset, signal)), kind);
+    try {
+      const [, images] = await Promise.all([ensureLayerFonts(layers, assetUrl), ensureLayerImages(layers, assetUrl)]);
+      signal.throwIfAborted();
+      return await exportMeme(media, layers, images, limits, {
+        signal, onProgress: (progress) => setStep(`Rendering… ${Math.round(progress * 100)}%`),
+      });
+    } finally {
+      media.dispose();
+    }
+  }
+
+  /** Generated media becomes a new template only when publishing or continuing in the full editor. */
   async function publish(from: Template, current: CreatorDraft, signal: AbortSignal): Promise<string> {
     const limits = await getLimits();
+    const out = await render(from, current, limits, signal);
+    signal.throwIfAborted();
     let template = from;
-    let out;
-    setStep("Rendering…");
-    if (current.kind === "panels") {
-      const images = await loadAssetImages(from.panels!.pack.map((asset) => asset.id), assetUrl);
-      out = await exportPanels(current.panels, images, panelExportSize(panelSetGrid(current.panels, images), limits));
-    } else {
-      const { layers, image } = current;
-      if (image) {
-        const uploaded = await uploadImage(image, signal);
-        template = await createTemplate({ name: nameFromFile(uploaded.filename), assetId: uploaded.id, defaultLayers: layers, tags: from.tags });
-      }
-      const { asset } = template;
-      if (asset.kind === "font") throw new Error("template asset is a font, not media");
-      const media = await decodeMedia(image?.blob ?? (await fetchAssetBlob(asset, signal)), asset.kind);
-      try {
-        const [, images] = await Promise.all([ensureLayerFonts(layers, assetUrl), ensureLayerImages(layers, assetUrl)]);
-        out = await exportMeme(media, layers, images, limits, { signal });
-      } finally {
-        media.dispose();
-      }
+    if (current.kind === "media" && current.image) {
+      const uploaded = await uploadImage(current.image, signal);
+      signal.throwIfAborted();
+      template = await createTemplate({ name: nameFromFile(uploaded.filename), assetId: uploaded.id, defaultLayers: current.layers, tags: from.tags });
+      signal.throwIfAborted();
     }
     const meme = await publishMeme({
       output: out,
@@ -151,19 +153,21 @@ export function AiCreator() {
   }
 
   function run(to: Action) {
-    if (!source || (to === "publish" && !title.trim())) return;
+    if (!source || !current || create.busy || (to === "publish" && !title.trim())) return;
     const from = source;
-    const edited = draft;
     setAction(to);
     setStep("Working…");
     void create.run(async (signal) => {
-      const current = edited ?? initialDraft(from, from.kind === "multi" ? null : defaultFontId((await listFonts()).items));
+      signal.throwIfAborted();
       if (to === "update") {
         const next = await updateDraft(from, current, words, settings, signal, setStep);
         if (!signal.aborted) setDraft(next);
       } else if (to === "editor") {
         await openEditor(from, current, signal);
-      } else if (edited) {
+      } else if (to === "download") {
+        const out = await render(from, current, await getLimits(), signal);
+        if (!signal.aborted) downloadBlob(out.blob, `${fileSlug(title)}${out.extension}`);
+      } else {
         const memeId = await publish(from, current, signal);
         if (!signal.aborted) navigate(`/m/${memeId}`);
       }
@@ -177,11 +181,13 @@ export function AiCreator() {
     <Panel heading="Quick Creator" className="ai-creator" data-testid="ai-creator" aria-busy={start.loading}>
       <div className="ai-creator-body">
         <div className="ai-creator-preview">
-          {source ? (
-            <TemplateCanvas template={source} draft={draft} onOpen={create.busy ? null : () => run("editor")} />
+          {source && current ? (
+            <TemplateCanvas template={source} draft={current} onOpen={create.busy ? null : () => run("editor")} />
           ) : start.error !== null ? (
             <ErrorView error={start.error} />
-          ) : start.loading ? (
+          ) : source && fonts.error !== null ? (
+            <ErrorView error={fonts.error} />
+          ) : start.loading || (source && fonts.loading) ? (
             <Spinner label="Picking a template…" />
           ) : (
             <Text tone="muted">{start.data ? "Pick a template." : "No templates yet."}</Text>
@@ -193,6 +199,7 @@ export function AiCreator() {
             label="Template"
             placeholder={searchPlaceholder}
             value={search}
+            disabled={create.busy}
             onFocus={() => { touched.current = true; }}
             onChange={(e) => {
               touched.current = true;
@@ -229,43 +236,70 @@ export function AiCreator() {
               </div>
             )}
           </div>
-          <TextArea
-            label={
-              <>
-                Describe
-                {!agent && (
-                  // Its own line under the title, in the title's style but red.
-                  <span className="ui-field-label ai-no-agent" data-testid="ai-no-agent">
-                    <Link to={`/u/${encodeURIComponent(user.username)}?tab=ai`}>Add an Agent Provider</Link> to use AI features
-                  </span>
-                )}
-              </>
-            }
-            aria-label="Describe"
-            rows={3}
-            maxLength={TEXT_MAX_LENGTH}
-            value={description}
-            placeholder={initial}
-            disabled={!agent}
-            onChange={(e) => setDescription(e.target.value)}
-            data-testid="ai-describe"
-          />
+          {boxes.map((box) => (
+            <TextArea
+              key={box.id}
+              label={box.label}
+              rows={2}
+              maxLength={TEXT_MAX_LENGTH}
+              value={box.text}
+              disabled={create.busy}
+              onChange={(event) => editCaption(box.id, event.target.value)}
+              data-testid="creator-caption"
+              data-box-id={box.id}
+            />
+          ))}
+          {current && boxes.length === 0 && <Text tone="muted">This template has no captions. Add text in the full editor.</Text>}
+          <Button
+            variant="quiet"
+            icon={<Icon name="sparkle" />}
+            aria-expanded={showAi}
+            aria-controls={aiId}
+            onClick={() => setShowAi(!showAi)}
+            data-testid="creator-ai-toggle"
+          >
+            AI assistance
+          </Button>
+          {showAi && (
+            <Stack id={aiId}>
+              {agent ? (
+                <>
+                  <TextArea
+                    label="Describe changes"
+                    rows={3}
+                    maxLength={TEXT_MAX_LENGTH}
+                    value={description}
+                    placeholder={initial}
+                    disabled={create.busy}
+                    onChange={(event) => setDescription(event.target.value)}
+                    data-testid="ai-describe"
+                  />
+                  <Button icon={<Icon name="sparkle" />} disabled={!canUpdate || create.busy} onClick={() => run("update")} data-testid="ai-update">
+                    {label("update", "Apply AI changes")}
+                  </Button>
+                </>
+              ) : (
+                <Text tone="muted" data-testid="ai-no-agent">
+                  Captions and downloads need no API key. <Link to={`/u/${encodeURIComponent(user.username)}?tab=ai`} data-testid="creator-ai-settings">Configure AI assistance</Link> to describe changes instead.
+                </Text>
+              )}
+            </Stack>
+          )}
           <TextField
-            label="Title (required)"
+            label="Title (required to publish)"
             value={title}
             maxLength={MEME_TITLE_MAX_LENGTH}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Add a title"
-            required
             disabled={create.busy}
             data-testid="ai-title"
           />
           <Inline justify="between">
             <Inline>
-              <Button icon={<Icon name="sparkle" />} disabled={!canUpdate || create.busy} onClick={() => run("update")} data-testid="ai-update">
-                {label("update", "Update")}
+              <Button icon={<Icon name="down" />} disabled={!current || create.busy} onClick={() => run("download")} data-testid="creator-download">
+                {label("download", "Download")}
               </Button>
-              <Button disabled={!source || create.busy} onClick={() => run("editor")} data-testid="ai-full-editor">
+              <Button disabled={!current || create.busy} onClick={() => run("editor")} data-testid="ai-full-editor">
                 {label("editor", "Full editor")}
               </Button>
               {create.busy && (
@@ -274,7 +308,7 @@ export function AiCreator() {
                 </Button>
               )}
             </Inline>
-            <Button variant="primary" disabled={!draft || !title.trim() || create.busy} onClick={() => run("publish")} data-testid="ai-publish">
+            <Button variant="primary" disabled={!current || !title.trim() || create.busy} onClick={() => run("publish")} data-testid="ai-publish">
               {label("publish", "Publish")}
             </Button>
           </Inline>

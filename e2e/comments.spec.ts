@@ -97,3 +97,42 @@ test("comments: the author or the meme's owner can delete; drafts note that post
   await expect(page.getByTestId("comments")).toContainText("Posting this meme publicly opens the discussion");
   await expect(page.getByTestId("comment-input")).toHaveCount(0);
 });
+
+test("comments: URLs become safe links without changing the saved text", async ({ page, request }) => {
+  const author = await apiUser(request, scoped("links"));
+  const meme = await apiMeme(request, author, { title: scoped("Linked discussion") });
+  const body = 'See (https://example.com/wiki/Test_(thing)?a=1&b=2#part), http://example.org/path.\nAlso www.example.net and example.com.\n<script>alert(1)</script> javascript:alert(1) data:text/html,hello ftp://example.org/file';
+  await page.goto(`/m/${meme.id}`);
+  await signIn(page, author.username);
+  await page.getByTestId("comment-input").fill(body);
+  await page.getByTestId("comment-submit").click();
+  const comment = page.getByTestId("comment").first();
+  const links = comment.getByTestId("comment-link");
+  const destinations = [
+    "https://example.com/wiki/Test_(thing)?a=1&b=2#part",
+    "http://example.org/path",
+    "https://www.example.net",
+    "https://example.com",
+  ];
+  await expect(links).toHaveText([
+    "https://example.com/wiki/Test_(thing)?a=1&b=2#part",
+    "http://example.org/path",
+    "www.example.net",
+    "example.com",
+  ]);
+  for (const [index, href] of destinations.entries()) {
+    await expect(links.nth(index)).toHaveAttribute("href", href);
+    await expect(links.nth(index)).toHaveAttribute("target", "_blank");
+    await expect(links.nth(index)).toHaveAttribute("rel", "noopener noreferrer nofollow ugc");
+  }
+  expect(await comment.getByTestId("comment-body").textContent()).toBe(body);
+
+  await comment.getByTestId("comment-reply").click();
+  await comment.getByTestId("reply-input").fill("Reply: https://example.com/reply!");
+  await comment.getByTestId("reply-submit").click();
+  await expect(comment.getByTestId("comment").getByTestId("comment-link")).toHaveAttribute("href", "https://example.com/reply");
+  await page.reload();
+  await expect(links).toHaveCount(5);
+  expect(await comment.getByTestId("comment-body").first().textContent()).toBe(body);
+  await expect(comment.getByTestId("comment").getByTestId("comment-link")).toHaveAttribute("href", "https://example.com/reply");
+});

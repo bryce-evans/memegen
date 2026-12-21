@@ -1,15 +1,18 @@
+import { readFileSync } from "node:fs";
 import { AI_PROVIDERS, type AiProviderId, type Asset, type Meme, type Template, type TextLayer } from "@memegen/shared";
 import { AI_STUB_KEY, AI_STUB_REFUSE, AI_STUB_RESULT } from "@memegen/server-kit/testing";
 import type { Locator, Page } from "@playwright/test";
 import { expect, scoped, test } from "./test.ts";
-import { apiGet, apiTemplate, apiUpload, apiUser, memeIdFromUrl, signIn } from "./helpers.ts";
+import { apiGet, apiTemplate, apiUpload, apiUser, download, memeIdFromUrl, pngSize, signIn } from "./helpers.ts";
 
 /** Search the Creator for a template by its (unique) name and pick it. */
-async function pickTemplate(creator: Locator, template: Template): Promise<void> {
+async function pickTemplate(creator: Locator, template: Template, ai = true): Promise<void> {
   await creator.getByTestId("ai-template-search").fill(template.name);
   await creator.locator(`[data-testid="ai-template-option"][data-template-id="${template.id}"]`).click();
   await expect(creator.getByTestId("ai-canvas")).toHaveAttribute("data-template-id", template.id);
   await expect(creator.getByTestId("ai-canvas")).toHaveAttribute("data-ready", "true");
+  const toggle = creator.getByTestId("creator-ai-toggle");
+  if ((await toggle.getAttribute("aria-expanded") === "true") !== ai) await toggle.click();
 }
 
 /** Set the Agent Provider (`text`) or Image Generator (`image`) through the profile's API Keys tab (already open). */
@@ -31,51 +34,6 @@ async function update(creator: Locator, n: number): Promise<void> {
   await expect(creator.getByTestId("ai-canvas")).toHaveAttribute("data-ready", "true");
 }
 
-test("Creator: starts on a random template, its name searched and its boxes' text as the Describe placeholder, drawn on the canvas", async ({ page, request }) => {
-  await page.goto("/create");
-  await signIn(page, scoped("creatorstart"));
-  const creator = page.getByTestId("ai-creator");
-  const canvas = creator.getByTestId("ai-canvas");
-  await expect(canvas).toHaveAttribute("data-ready", "true");
-  const template = await apiGet<Template>(request, `/api/templates/${await canvas.getAttribute("data-template-id")}`);
-  await expect(creator.getByTestId("ai-template-search")).toHaveValue(template.name);
-  const texts = template.kind === "multi"
-    ? template.panels!.defaultPanels.map((panel) => panel.text.replace(/\s*\n\s*/g, " "))
-    : template.defaultLayers.flatMap((l) => (l.type === "text" ? [l.text.replace(/\s*\n\s*/g, " ")] : []));
-  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  for (const text of texts.length ? texts : ["TOP TEXT", "BOTTOM TEXT"]) await expect(creator.getByTestId("ai-describe")).toHaveAttribute("placeholder", new RegExp(`: ${escape(text)}(\\n|$)`));
-  await expect(creator.getByTestId("ai-describe")).toHaveValue("");
-});
-
-test("Creator: searching, results, and templates of other shapes never resize the card or move its buttons", async ({ page, request }) => {
-  const username = scoped("creatorlayout");
-  const owner = await apiUser(request, username);
-  const wide = await apiTemplate(request, owner, { name: scoped("layout-wide") });
-  const square = await apiTemplate(request, owner, { name: scoped("layout-square"), file: "panel-a.jpg" });
-  await page.goto("/create");
-  await signIn(page, username);
-  const creator = page.getByTestId("ai-creator");
-  const search = creator.getByTestId("ai-template-search");
-  const layout = async () => {
-    const boxes = await Promise.all(
-      [creator, search, creator.getByTestId("ai-describe"), creator.getByTestId("ai-update"), creator.getByTestId("ai-publish")].map((l) => l.boundingBox()),
-    );
-    return boxes.map((b) => b && { x: Math.round(b.x), y: Math.round(b.y), height: Math.round(b.height) });
-  };
-
-  await pickTemplate(creator, wide);
-  const settled = await layout();
-  await search.fill(scoped("layout-none"));
-  await expect(creator.getByTestId("ai-template-results")).toContainText("No templates match");
-  expect(await layout()).toEqual(settled);
-  await search.fill(square.name);
-  await expect(creator.getByTestId("ai-template-option")).toHaveCount(1);
-  expect(await layout()).toEqual(settled);
-  await creator.getByTestId("ai-template-option").click();
-  await expect(creator.getByTestId("ai-canvas")).toHaveAttribute("data-template-id", square.id);
-  await expect(creator.getByTestId("ai-canvas")).toHaveAttribute("data-ready", "true");
-  expect(await layout()).toEqual(settled);
-});
 
 test("Creator: AI set in the profile; the Agent Provider rewrites the template's own boxes, the Image Generator edits the image into a new template", async ({ page, request }) => {
   const username = scoped("aiartist");
@@ -85,15 +43,13 @@ test("Creator: AI set in the profile; the Agent Provider rewrites the template's
   await signIn(page, username);
   const creator = page.getByTestId("ai-creator");
 
-  // Without an Agent Provider, Describe is off (Update and Publish too) and the form points to the profile; the full
-  // editor needs none.
+  // AI setup is optional: manual captions and download remain available without a provider.
   await pickTemplate(creator, template);
-  await expect(creator.getByTestId("ai-describe")).toHaveAttribute("placeholder", "Top text: TOP TEXT\nBottom text: BOTTOM TEXT");
-  await expect(creator.getByTestId("ai-describe")).toBeDisabled();
-  await expect(creator.getByTestId("ai-update")).toBeDisabled();
+  await expect(creator.getByTestId("creator-caption").first()).toBeEnabled();
+  await expect(creator.getByTestId("creator-download")).toBeEnabled();
   await expect(creator.getByTestId("ai-publish")).toBeDisabled();
   await expect(creator.getByTestId("ai-full-editor")).toBeEnabled();
-  await creator.getByTestId("ai-no-agent").getByRole("link").click();
+  await creator.getByTestId("creator-ai-settings").click();
   await expect(page.getByTestId("profile-tab-ai")).toHaveAttribute("aria-pressed", "true");
 
   // Both settings start unset and survive a reload.
@@ -190,18 +146,18 @@ test("Creator: Update with text-only directions from Claude fills the template's
   await expect(creator.getByTestId("ai-error")).toContainText("Claude");
   await expect(page).toHaveURL(/\/create$/);
 
-  // Two boxes, three lines: the agent can't add a box, so the last line is dropped. A second Update builds on the
-  // first: the top box keeps its new text. Clicking the image opens the result like Full editor does.
+  // AI cannot add boxes; a manual correction between AI updates must survive a change to the other caption.
   await creator.getByTestId("ai-describe").fill("me reading the docs\nme after reading the docs\nsame bug");
   await update(creator, 1);
+  await creator.getByTestId("creator-caption").nth(0).fill("My manual correction");
   await creator.getByTestId("ai-describe").fill("Bottom text: same bug");
-  await update(creator, 2);
+  await update(creator, 3);
   await creator.getByTestId("ai-title").fill("My continued caption draft");
   await creator.getByTestId("ai-canvas").click();
   await expect(page).toHaveURL(new RegExp(`/create\\?template=${template.id}$`));
   await expect(page.getByTestId("stage-canvas")).toHaveAttribute("data-ready", "true");
   await expect(page.getByTestId("layer-text")).toHaveCount(2);
-  await expect(page.getByTestId("layer-text").nth(0)).toHaveValue("me reading the docs");
+  await expect(page.getByTestId("layer-text").nth(0)).toHaveValue("My manual correction");
   await expect(page.getByTestId("layer-text").nth(1)).toHaveValue("same bug");
   await expect(page.getByTestId("meme-title")).toHaveValue("My continued caption draft");
 
@@ -217,7 +173,7 @@ test("Creator: Update with text-only directions from Claude fills the template's
   await expect(page.getByTestId("meme-title")).toHaveValue("Title before any Update");
 });
 
-test("Creator: Publish posts the updated meme directly, an edited image saved as a new template first; nothing posts before an Update", async ({ page, request }) => {
+test("Creator: Publish posts the updated meme directly, an edited image saved as a new template first", async ({ page, request }) => {
   const username = scoped("aipublisher");
   const owner = await apiUser(request, username);
   const template = await apiTemplate(request, owner, { name: scoped("ai-publish-base"), tags: ["office"] });
@@ -228,7 +184,7 @@ test("Creator: Publish posts the updated meme directly, an edited image saved as
   await page.getByTestId("nav-create").click();
   const creator = page.getByTestId("ai-creator");
   await pickTemplate(creator, template);
-  // Nothing typed (just the placeholder), or the placeholder's own text, isn't sent; nothing posts before an Update.
+  // Nothing typed (just the placeholder), or the current captions themselves, isn't sent as AI instructions.
   await expect(creator.getByTestId("ai-describe")).toHaveValue("");
   await expect(creator.getByTestId("ai-update")).toBeDisabled();
   await creator.getByTestId("ai-describe").fill("Top text: TOP TEXT\nBottom text: BOTTOM TEXT");
@@ -296,7 +252,6 @@ test("Creator: panel defaults, cumulative caption edits, title handoff and publi
   await page.getByTestId("nav-create").click();
   const creator = page.getByTestId("ai-creator");
   await pickTemplate(creator, template);
-  await expect(creator.getByTestId("ai-describe")).toHaveAttribute("placeholder", "Panel 1: before\nPanel 2: after");
   const canvas = creator.getByTestId("ai-canvas");
   const ratio = await canvas.evaluate((node: HTMLCanvasElement) => node.width / node.height);
   expect(ratio).toBeCloseTo(14 / 9, 1);
@@ -368,4 +323,112 @@ test("Creator: caption updates and responsive resize keep the decoded GIF source
   await page.setViewportSize({ width: 700, height: 1000 });
   await expect.poll(() => canvas.evaluate((node: HTMLCanvasElement) => node.width)).not.toBe(before);
   expect(sourceRequests).toBe(0);
+});
+
+test("Quick Creator: keyless captions preview, download without a title, switch templates and continue editing", async ({ page, request }) => {
+  const username = scoped("manualcreator");
+  const owner = await apiUser(request, username);
+  const template = await apiTemplate(request, owner, { name: scoped("manual-captions") });
+  const other = await apiTemplate(request, owner, { name: scoped("manual-other"), file: "panel-a.jpg" });
+  await page.goto("/create");
+  await signIn(page, username);
+  const creator = page.getByTestId("ai-creator");
+  await expect(creator.getByTestId("creator-ai-toggle")).toHaveAttribute("aria-expanded", "false");
+  await pickTemplate(creator, template, false);
+  const captions = creator.getByTestId("creator-caption");
+  const canvas = creator.getByTestId("ai-canvas");
+  const pixels = () => canvas.evaluate((node: HTMLCanvasElement) => node.toDataURL());
+  const before = await pixels();
+  const writes: string[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && /^\/(?:api|storage)\//.test(new URL(req.url()).pathname)) writes.push(req.url());
+  });
+  await captions.nth(0).fill("No key, just captions");
+  await captions.nth(1).fill("");
+  await expect.poll(pixels).not.toBe(before);
+  await expect(creator.getByTestId("ai-publish")).toBeDisabled();
+  const [quickDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    creator.getByTestId("creator-download").click(),
+  ]);
+  const quickBytes = readFileSync((await quickDownload.path())!);
+  expect(pngSize(quickBytes)).toEqual({ width: 1200, height: 900 });
+  expect(writes).toEqual([]);
+  await expect(page).toHaveURL(/\/create$/);
+  await creator.getByTestId("ai-title").fill("Manual draft");
+  await creator.getByTestId("ai-full-editor").click();
+  await expect(page.getByTestId("stage-canvas")).toHaveAttribute("data-ready", "true");
+  await expect(page.getByTestId("layer-text").nth(0)).toHaveValue("No key, just captions");
+  await expect(page.getByTestId("layer-text").nth(1)).toHaveValue("");
+  await expect(page.getByTestId("meme-title")).toHaveValue("Manual draft");
+  const [editorDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByTestId("download-export").click(),
+  ]);
+  expect(readFileSync((await editorDownload.path())!)).toEqual(quickBytes);
+
+  await page.goto("/create");
+  await pickTemplate(creator, template, false);
+  await captions.nth(0).fill("Must not leak to another template");
+  await pickTemplate(creator, other, false);
+  await expect(captions.nth(0)).toHaveValue("TOP TEXT");
+  await expect(captions.nth(1)).toHaveValue("BOTTOM TEXT");
+  await captions.nth(0).fill("Published without AI");
+  await creator.getByTestId("ai-title").fill("Manual publication");
+  await creator.getByTestId("ai-publish").click();
+  const published = await apiGet<Meme>(request, `/api/memes/${await memeIdFromUrl(page)}`, owner);
+  expect(published.templateId).toBe(other.id);
+  expect(published.layers.filter((layer) => layer.type === "text").map((layer) => layer.text)).toEqual(["Published without AI", "BOTTOM TEXT"]);
+  expect(published.postedAt).not.toBeNull();
+});
+
+test("Quick Creator: keyless panel captions download and publish without flattening their editable composition", async ({ page, request }) => {
+  const username = scoped("manualpanels");
+  const owner = await apiUser(request, username);
+  const pack = await Promise.all(["panel-a.jpg", "panel-b.jpg"].map((file) => apiUpload(request, owner, file)));
+  const template = await apiTemplate(request, owner, {
+    name: scoped("manual-panel-pack"),
+    panels: {
+      layout: "horizontal", grid: false, mirror: true, fontSize: 0.07,
+      packAssetIds: pack.map((asset) => asset.id),
+      defaultPanels: pack.map((asset, index) => ({ id: `manual-${index}`, assetId: asset.id, text: index === 0 ? "before" : "after" })),
+    },
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/create");
+  await signIn(page, username);
+  const creator = page.getByTestId("ai-creator");
+  await pickTemplate(creator, template, false);
+  const canvas = creator.getByTestId("ai-canvas");
+  const pixels = () => canvas.evaluate((node: HTMLCanvasElement) => node.toDataURL());
+  const original = await pixels();
+  await creator.getByTestId("creator-caption").nth(0).fill("Before the quick editor");
+  await creator.getByTestId("creator-caption").nth(1).fill("");
+  await expect.poll(pixels).not.toBe(original);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const [file] = await Promise.all([page.waitForEvent("download"), creator.getByTestId("creator-download").click()]);
+  const bytes = readFileSync((await file.path())!);
+  await creator.getByTestId("ai-title").fill("Manual panel composition");
+  await creator.getByTestId("ai-full-editor").click();
+  await expect(page.getByTestId("panel-text").nth(0)).toHaveValue("Before the quick editor");
+  await expect(page.getByTestId("panel-text").nth(1)).toHaveValue("");
+  await expect(page.getByTestId("layout-horizontal")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("panel-mirror")).toHaveAttribute("aria-pressed", "true");
+  await page.goto("/create");
+  await pickTemplate(creator, template, false);
+  await creator.getByTestId("creator-caption").nth(0).fill("Before the quick editor");
+  await creator.getByTestId("creator-caption").nth(1).fill("");
+  await creator.getByTestId("ai-title").fill("Manual panel composition");
+  await creator.getByTestId("ai-publish").click();
+  const published = await apiGet<Meme>(request, `/api/memes/${await memeIdFromUrl(page)}`, owner);
+  expect(published.templateId).toBe(template.id);
+  expect(published.layers).toEqual([]);
+  expect(published.panels).toEqual({
+    layout: "horizontal", grid: false, mirror: true, fontSize: 0.07,
+    panels: [
+      { id: "manual-0", assetId: pack[0]!.id, text: "Before the quick editor" },
+      { id: "manual-1", assetId: pack[1]!.id, text: "" },
+    ],
+  });
+  expect(await download(request, published.outputAsset)).toEqual(bytes);
 });

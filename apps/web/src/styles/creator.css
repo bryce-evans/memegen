@@ -5,8 +5,8 @@
  * (three tiles; Template on pixel-art that plays on hover), Hot templates, then all templates.
  */
 /*
- * Fixed footprint: the preview is always as tall as the canvas's cap and the search results always one row tall, so
- * picking a template, drawing it, or getting results never resizes the card or moves its buttons.
+ * The preview retains space up to its cap and search results reserve one row.
+ * Caption fields follow the selected template; optional AI controls expand on demand.
  */
 .ai-creator-body {
   --ai-creator-preview-height: 28rem;
@@ -48,16 +48,6 @@
 }
 .ai-creator-form {
   min-width: 0;
-}
-/* The missing-Agent-Provider note between the Describe title and its box: the title's look in every skin, but red
- * throughout, its profile link included (underlined to stay a link). */
-.ai-creator .ai-creator-form .ai-no-agent.ui-field-label {
-  display: block;
-  color: var(--ui-color-danger);
-}
-.ai-no-agent a {
-  color: inherit;
-  text-decoration: underline;
 }
 /* One option row: thumbnail, gap, one name line, the row's bottom padding. */
 .ai-template-results {
@@ -412,5 +402,8 @@
   .ai-settings,
   .add-content-cards {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .ai-creator-preview {
+    min-height: 0;
   }
 }

@@ -1,19 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { composedSize, composeFrame, composePanels, context2d, decodeMedia, ensureLayerFonts, ensureLayerImages, loadAssetImages, panelSetGrid, type DecodedMedia } from "@memegen/render";
 import { panelGrid, type Template } from "@memegen/shared";
-import { assetUrl, fetchAssetBlob, listFonts } from "../../api.ts";
-import { defaultFontId } from "../../memeDraft.ts";
-import { useAsync } from "../../useAsync.ts";
+import { assetUrl, fetchAssetBlob } from "../../api.ts";
 import { ErrorView } from "../common.tsx";
 import { useCanvasScale } from "../editor/useCanvasScale.ts";
-import { initialDraft, type CreatorDraft } from "./draft.ts";
+import type { CreatorDraft } from "./draft.ts";
 
 /** Own decoded source media independently of captions, fonts and canvas size. Pack images use render's page cache. */
-export function TemplateCanvas({ template, draft, onOpen }: { template: Template; draft: CreatorDraft | null; onOpen: (() => void) | null }) {
+export function TemplateCanvas({ template, draft: current, onOpen }: { template: Template; draft: CreatorDraft; onOpen: (() => void) | null }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState<unknown>(null);
-  const fonts = useAsync("creator-preview-fonts", listFonts);
-  const current = useMemo(() => draft ?? initialDraft(template, defaultFontId(fonts.data?.items ?? [])), [draft, template, fonts.data]);
   const blob = current.kind === "media" ? current.image?.blob : undefined;
   const source = blob ?? template.asset;
   const isPanels = current.kind === "panels";
@@ -68,7 +64,7 @@ export function TemplateCanvas({ template, draft, onOpen }: { template: Template
         canvas.height = Math.max(1, Math.round(pixelWidth * grid.height / grid.width));
         composePanels(context2d(canvas), current.panels, images, canvas.width, canvas.height);
       } else {
-        if (!loaded || loaded.source !== source || !fonts.data) return;
+        if (!loaded || loaded.source !== source) return;
         const [, images] = await Promise.all([ensureLayerFonts(current.layers, assetUrl), ensureLayerImages(current.layers, assetUrl)]);
         if (cancelled) return;
         const size = composedSize(current.layers, loaded.media, pixelWidth);
@@ -81,7 +77,7 @@ export function TemplateCanvas({ template, draft, onOpen }: { template: Template
       setError(null);
     })().catch((err: unknown) => !cancelled && setError(err));
     return () => { cancelled = true; };
-  }, [current, loaded, source, template, fonts.data, pixelWidth]);
+  }, [current, loaded, source, template, pixelWidth]);
 
   return <>
     <canvas
@@ -90,7 +86,7 @@ export function TemplateCanvas({ template, draft, onOpen }: { template: Template
       role="link"
       tabIndex={0}
       aria-disabled={onOpen === null || undefined}
-      aria-label={`${template.name}${draft ? " as updated" : " with its default text"}: open in the full editor`}
+      aria-label={`${template.name}${current.updates ? " as updated" : " with its default text"}: open in the full editor`}
       title="Open in the full editor"
       onClick={() => onOpen?.()}
       onKeyDown={(event) => {
@@ -102,6 +98,6 @@ export function TemplateCanvas({ template, draft, onOpen }: { template: Template
       data-testid="ai-canvas"
       data-template-id={template.id}
     />
-    {(error ?? (!isPanels ? fonts.error : null)) !== null && <ErrorView error={error ?? fonts.error} />}
+    {error !== null && <ErrorView error={error} />}
   </>;
 }

@@ -1,5 +1,6 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { find } from "linkifyjs";
 import { COMMENT_MAX_LENGTH, isListed, type Comment, type Meme } from "@memegen/shared";
 import { Button, PageHeader, Text, TextArea } from "@memegen/ui";
 import { createComment, deleteComment, listComments } from "../api.ts";
@@ -7,6 +8,25 @@ import { useUser } from "../auth.tsx";
 import { useAction } from "../useAction.ts";
 import { usePaged } from "../usePaged.ts";
 import { ErrorView, PagedList, TimeAgo } from "./common.tsx";
+
+function linkedComment(body: string): ReactNode {
+  const links = find(body, "url", { defaultProtocol: "https" });
+  if (links.length === 0) return body;
+  const parts: ReactNode[] = [];
+  let offset = 0;
+  for (const link of links) {
+    if (!/^https?:\/\//i.test(link.href)) continue;
+    parts.push(body.slice(offset, link.start));
+    parts.push(
+      <Link key={link.start} to={link.href} target="_blank" rel="noopener noreferrer nofollow ugc" data-testid="comment-link">
+        {link.value}
+      </Link>,
+    );
+    offset = link.end;
+  }
+  parts.push(body.slice(offset));
+  return parts;
+}
 
 /**
  * Mirrors the server's delete rule: a comment with replies stays as a placeholder; otherwise it goes, and a
@@ -102,7 +122,7 @@ function CommentItem(props: {
         </Text>
       )}
       <Text tone={comment.deleted ? "muted" : "default"} className="comment-body" data-testid="comment-body">
-        {comment.deleted ? <em data-testid="comment-deleted">deleted</em> : comment.body}
+        {comment.deleted ? <em data-testid="comment-deleted">deleted</em> : linkedComment(comment.body)}
       </Text>
       {!comment.deleted && (
         <div className="comment-actions">

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { AI_PROVIDERS, type AiProviderId, type Asset, type Meme, type Template, type TextLayer } from "@memegen/shared";
+import { AI_PROVIDERS, newTextLayer, type AiProviderId, type Asset, type Meme, type Template, type TextLayer } from "@memegen/shared";
 import { AI_STUB_KEY, AI_STUB_REFUSE, AI_STUB_RESULT } from "@memegen/server-kit/testing";
 import type { Locator, Page } from "@playwright/test";
 import { expect, scoped, test } from "./test.ts";
@@ -46,7 +46,6 @@ test("Creator: AI set in the profile; the Agent Provider rewrites the template's
   await pickTemplate(creator, template, false);
   await expect(creator.getByTestId("creator-caption").first()).toBeEnabled();
   await expect(creator.getByTestId("creator-download")).toBeEnabled();
-  await expect(creator.getByTestId("ai-publish")).toBeDisabled();
   await expect(creator.getByTestId("ai-full-editor")).toBeEnabled();
   await creator.getByTestId("creator-tab-ai").click();
   await expect(creator.getByTestId("creator-caption")).toHaveCount(0);
@@ -76,7 +75,6 @@ test("Creator: AI set in the profile; the Agent Provider rewrites the template's
   // A key the provider rejects shows its reason, and the user stays signed in.
   await creator.getByTestId("ai-update").click();
   await expect(creator.getByTestId("ai-error")).toContainText("API key not valid");
-  await expect(creator.getByTestId("ai-publish")).toBeDisabled();
   await expect(page.getByTestId("current-user")).toContainText(username);
 
   // Saving without typing a key keeps the stored one.
@@ -198,14 +196,16 @@ test("Creator: Publish posts the updated meme directly, an edited image saved as
   await creator.getByTestId("ai-describe").fill("Top text: TOP TEXT\nBottom text: BOTTOM TEXT");
   await expect(creator.getByTestId("ai-update")).toBeDisabled();
   await creator.getByTestId("ai-describe").fill("Top text: when the build passes\nBottom text: first try\nmod: put a party hat on it");
-  await expect(creator.getByTestId("ai-publish")).toBeDisabled();
 
   await update(creator, 1);
   await expect(creator.getByTestId("ai-title")).toHaveValue("");
-  await expect(creator.getByTestId("ai-publish")).toBeDisabled();
+  await creator.getByTestId("ai-publish").click();
+  await expect(creator.getByTestId("ai-title")).toHaveAttribute("aria-invalid", "true");
   await creator.getByTestId("ai-title").fill("   ");
-  await expect(creator.getByTestId("ai-publish")).toBeDisabled();
+  await creator.getByTestId("ai-publish").click();
+  await expect(creator.getByTestId("ai-title")).toHaveAttribute("aria-invalid", "true");
   await creator.getByTestId("ai-title").fill("  First try, party hat edition  ");
+  await expect(creator.getByTestId("ai-title")).not.toHaveAttribute("aria-invalid", "true");
   await creator.getByTestId("ai-publish").click();
   const meme = await apiGet<Meme>(request, `/api/memes/${await memeIdFromUrl(page)}`, owner);
   const made = await apiGet<Template>(request, `/api/templates/${meme.templateId}`, owner);
@@ -333,6 +333,94 @@ test("Creator: caption updates and responsive resize keep the decoded GIF source
   expect(sourceRequests).toBe(0);
 });
 
+test("Quick Creator: previews are tentative until selection and searching again preserves the selected draft", async ({ page, request }) => {
+  const username = scoped("choosepreview");
+  const owner = await apiUser(request, username);
+  const prefix = scoped("preview-choice");
+  const image = await apiTemplate(request, owner, {
+    name: `${prefix} image`,
+    defaultLayers: [newTextLayer({ text: "Original image caption" })],
+  });
+  const panels = await apiTemplate(request, owner, {
+    name: `${prefix} panels`,
+    panels: {
+      layout: "vertical", grid: true, mirror: false, fontSize: 0.07,
+      packAssetIds: [image.asset.id],
+      defaultPanels: [
+        { id: "first", assetId: image.asset.id, text: "First panel" },
+        { id: "second", assetId: image.asset.id, text: "Second panel" },
+      ],
+    },
+  });
+  await page.goto("/create");
+  await signIn(page, username);
+  const creator = page.getByTestId("ai-creator");
+  const search = creator.getByTestId("ai-template-search");
+  const canvas = creator.getByTestId("ai-canvas");
+  const captions = creator.getByTestId("creator-caption");
+  const imageOption = creator.locator(`[data-testid="ai-template-option"][data-template-id="${image.id}"]`);
+  const panelOption = creator.locator(`[data-testid="ai-template-option"][data-template-id="${panels.id}"]`);
+  await expect(creator).toHaveAttribute("aria-busy", "false");
+  for (const id of ["creator-tabs", "creator-caption", "ai-title", "creator-download", "ai-publish"]) {
+    await expect(creator.getByTestId(id)).toHaveCount(0);
+  }
+  await search.fill(prefix);
+  await imageOption.hover();
+  await expect(canvas).toHaveAttribute("data-template-id", image.id);
+  await expect(canvas).toHaveAttribute("data-ready", "true");
+  await expect(canvas).toHaveAttribute("role", "img");
+  const imagePixels = await canvas.evaluate((node: HTMLCanvasElement) => node.toDataURL());
+  await panelOption.hover();
+  await expect(canvas).toHaveAttribute("data-template-id", panels.id);
+  await expect(canvas).toHaveAttribute("data-ready", "true");
+  expect(await canvas.evaluate((node: HTMLCanvasElement) => node.toDataURL())).not.toBe(imagePixels);
+  await expect(captions).toHaveCount(0);
+  await imageOption.focus();
+  await expect(canvas).toHaveAttribute("data-template-id", image.id);
+  await imageOption.press("Enter");
+  await expect(creator.getByTestId("ai-template-results")).toHaveCount(0);
+  await expect(captions).toHaveCount(1);
+  await expect(creator.getByTestId("creator-download")).toBeEnabled();
+  await captions.first().fill("Keep this draft");
+  await creator.getByTestId("ai-title").fill("Keep this title");
+  const toolbar = creator.getByTestId("creator-toolbar");
+  for (const width of [1280, 390, 320]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect.poll(() => toolbar.evaluate((node) => node.getAnimations().length)).toBe(0);
+    const row = (await toolbar.boundingBox())!;
+    const field = (await search.boundingBox())!;
+    const tabs = (await creator.getByTestId("creator-tabs").boundingBox())!;
+    const full = (await creator.getByTestId("ai-full-editor").boundingBox())!;
+    expect(tabs.x).toBeCloseTo(row.x, 0);
+    expect(tabs.y + tabs.height / 2).toBeCloseTo(field.y + field.height / 2, 0);
+    expect(full.x + full.width).toBeLessThanOrEqual(field.x);
+    expect(field.width).toBeGreaterThan(40);
+    expect(field.x + field.width).toBeLessThanOrEqual(row.x + row.width + 1);
+    await search.click();
+    await expect(creator.getByTestId("creator-tabs")).toHaveCount(0);
+    await expect.poll(() => search.evaluate((node) => node.getBoundingClientRect().width)).toBeCloseTo(row.width, 0);
+    await imageOption.click();
+    await expect(captions.first()).toHaveValue("Keep this draft");
+  }
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await search.fill(prefix);
+  await panelOption.hover();
+  await expect(canvas).toHaveAttribute("data-template-id", panels.id);
+  await expect(creator.getByTestId("creator-download")).toHaveCount(0);
+  await search.hover();
+  await expect(canvas).toHaveAttribute("data-template-id", image.id);
+  await expect(canvas).toHaveAttribute("data-updates", "1");
+  await imageOption.click();
+  await expect(captions.first()).toHaveValue("Keep this draft");
+  await expect(creator.getByTestId("ai-title")).toHaveValue("Keep this title");
+  await search.fill(prefix);
+  await panelOption.click();
+  await expect(creator.getByTestId("ai-template-results")).toHaveCount(0);
+  await expect(captions).toHaveCount(2);
+  await expect(captions.first()).toHaveValue("First panel");
+  await expect(captions.last()).toHaveValue("Second panel");
+});
+
 test("Quick Creator: keyless captions preview, download without a title, switch templates and continue editing", async ({ page, request }) => {
   const username = scoped("manualcreator");
   const owner = await apiUser(request, username);
@@ -341,8 +429,6 @@ test("Quick Creator: keyless captions preview, download without a title, switch 
   await page.goto("/create");
   await signIn(page, username);
   const creator = page.getByTestId("ai-creator");
-  await expect(creator.getByTestId("creator-tab-quick")).toHaveAttribute("aria-pressed", "true");
-  await expect(creator.getByTestId("creator-ai-panel")).toHaveCount(0);
   await pickTemplate(creator, template, false);
   const captions = creator.getByTestId("creator-caption");
   const canvas = creator.getByTestId("ai-canvas");
@@ -361,7 +447,8 @@ test("Quick Creator: keyless captions preview, download without a title, switch 
   await creator.getByTestId("creator-tab-quick").click();
   await expect(captions.nth(0)).toHaveValue("No key, just captions");
   await expect(captions.nth(1)).toHaveValue("");
-  await expect(creator.getByTestId("ai-publish")).toBeDisabled();
+  await creator.getByTestId("ai-publish").click();
+  await expect(creator.getByTestId("ai-title")).toHaveAttribute("aria-invalid", "true");
   const [quickDownload] = await Promise.all([
     page.waitForEvent("download"),
     creator.getByTestId("creator-download").click(),
@@ -371,6 +458,7 @@ test("Quick Creator: keyless captions preview, download without a title, switch 
   expect(writes).toEqual([]);
   await expect(page).toHaveURL(/\/create$/);
   await creator.getByTestId("ai-title").fill("Manual draft");
+  await expect(creator.getByTestId("ai-title")).not.toHaveAttribute("aria-invalid", "true");
   await creator.getByTestId("ai-full-editor").click();
   await expect(page.getByTestId("stage-canvas")).toHaveAttribute("data-ready", "true");
   await expect(page.getByTestId("layer-text").nth(0)).toHaveValue("No key, just captions");
@@ -395,6 +483,52 @@ test("Quick Creator: keyless captions preview, download without a title, switch 
   expect(published.templateId).toBe(other.id);
   expect(published.layers.filter((layer) => layer.type === "text").map((layer) => layer.text)).toEqual(["Published without AI", "BOTTOM TEXT"]);
   expect(published.postedAt).not.toBeNull();
+});
+
+test("Quick Creator: long caption lists scroll without hiding later edits or growing the card", async ({ page, request }) => {
+  const username = scoped("scrollcaptions");
+  const owner = await apiUser(request, username);
+  const short = await apiTemplate(request, owner, { name: scoped("two-captions") });
+  const long = await apiTemplate(request, owner, {
+    name: scoped("many-captions"),
+    assetId: short.asset.id,
+    defaultLayers: Array.from({ length: 5 }, (_, index) => newTextLayer({ id: `caption-${index}`, text: `Caption ${index + 1}` })),
+  });
+  await page.goto("/create");
+  await signIn(page, username);
+  const creator = page.getByTestId("ai-creator");
+  const list = creator.getByTestId("creator-quick-panel");
+  const captions = creator.getByTestId("creator-caption");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await pickTemplate(creator, short, false);
+    expect(await list.evaluate((node) => node.scrollHeight <= node.clientHeight)).toBe(true);
+    await pickTemplate(creator, long, false);
+    const bounds = await captions.evaluateAll((nodes) => {
+      const container = nodes[0]!.closest('[data-testid="creator-quick-panel"]')!;
+      const listRect = container.getBoundingClientRect();
+      return nodes.map((node) => {
+        const rect = node.getBoundingClientRect();
+        return { top: rect.top - listRect.top, bottom: rect.bottom - listRect.top, limit: listRect.height };
+      });
+    });
+    expect(bounds[0]!.top).toBeGreaterThanOrEqual(0);
+    expect(bounds[1]!.bottom).toBeLessThanOrEqual(bounds[1]!.limit);
+    expect(bounds[2]!.top).toBeLessThan(bounds[2]!.limit);
+    expect(bounds[2]!.bottom).toBeGreaterThan(bounds[2]!.limit);
+    expect(bounds[3]!.top).toBeGreaterThan(bounds[3]!.limit);
+    const height = (await creator.boundingBox())!.height;
+    await captions.first().focus();
+    for (let index = 0; index < 4; index++) await page.keyboard.press("Tab");
+    await expect(captions.last()).toBeFocused();
+    expect(await list.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+    await captions.last().fill("Edited beyond the fold");
+    await expect(creator.getByTestId("ai-canvas")).toHaveAttribute("data-ready", "true");
+    expect((await creator.boundingBox())!.height).toBeCloseTo(height, 0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await creator.getByTestId("ai-full-editor").click();
+  await expect(page.getByTestId("layer-text").last()).toHaveValue("Edited beyond the fold");
 });
 
 test("Quick Creator: keyless panel captions download and publish without flattening their editable composition", async ({ page, request }) => {

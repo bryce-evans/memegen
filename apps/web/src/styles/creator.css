@@ -5,8 +5,8 @@
  * (three tiles; Template on pixel-art that plays on hover), Hot templates, then all templates.
  */
 /*
- * The preview retains space up to its cap and search results reserve one row.
- * Quick/AI mode controls follow search results; Full editor continues the same draft.
+ * The preview retains space up to its cap. Search results yield to editing controls after a template is selected.
+ * Quick/AI mode controls share the selected draft; Full editor continues it.
  */
 .ai-creator-body {
   --ai-creator-preview-height: 28rem;
@@ -48,6 +48,55 @@
 }
 .ai-creator-form {
   min-width: 0;
+}
+.creator-title:has([aria-invalid="true"]) .ui-field-label {
+  color: var(--ui-color-danger);
+}
+.creator-toolbar {
+  display: grid;
+  grid-template-columns: 0 minmax(0, 1fr);
+  column-gap: 0;
+  align-items: center;
+  transition:
+    grid-template-columns var(--ui-duration-normal) var(--ui-easing-standard),
+    column-gap var(--ui-duration-normal) var(--ui-easing-standard);
+}
+.creator-toolbar[data-choosing="false"] {
+  grid-template-columns: min(13rem, 70%) minmax(0, 1fr);
+  column-gap: var(--ui-space-3);
+}
+.creator-toolbar-modes {
+  min-width: 0;
+  overflow: hidden;
+}
+.creator-toolbar-modes .ui-segmented {
+  flex-wrap: nowrap;
+  width: max-content;
+}
+.creator-toolbar-search {
+  margin-bottom: 0;
+}
+.creator-toolbar-search .ui-input {
+  text-overflow: ellipsis;
+}
+@media (max-width: 480px) {
+  .creator-toolbar-modes .ui-segmented-option {
+    padding-inline: var(--ui-space-2);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .creator-toolbar {
+    transition: none;
+  }
+}
+/* Two complete caption editors and a peek at the third; later captions scroll within the form. */
+.creator-captions {
+  max-block-size: 18rem;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.creator-captions > * {
+  flex-shrink: 0;
 }
 /* One option row: thumbnail, gap, one name line, the row's bottom padding. */
 .ai-template-results {

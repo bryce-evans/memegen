@@ -83,11 +83,10 @@ export function TemplateCanvas({ template, draft: current, onOpen }: { template:
     <canvas
       ref={canvasRef}
       className="ai-creator-canvas"
-      role="link"
-      tabIndex={0}
-      aria-disabled={onOpen === null || undefined}
-      aria-label={`${template.name}${current.updates ? " as updated" : " with its default text"}: open in the full editor`}
-      title="Open in the full editor"
+      role={onOpen ? "link" : "img"}
+      tabIndex={onOpen ? 0 : undefined}
+      aria-label={`${template.name}${current.updates ? " as updated" : " with its default text"}${onOpen ? ": open in the full editor" : ""}`}
+      title={onOpen ? "Open in the full editor" : template.name}
       onClick={() => onOpen?.()}
       onKeyDown={(event) => {
         if (event.key !== "Enter") return;

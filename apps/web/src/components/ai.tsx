@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { decodeMedia, ensureLayerFonts, ensureLayerImages, exportMeme, exportPanels, loadAssetImages, panelSetGrid } from "@memegen/render";
 import { extensionForMime, MAX_TAGS, MEME_TITLE_MAX_LENGTH, panelExportSize, TEXT_MAX_LENGTH, type Asset, type Template, type UploadLimits } from "@memegen/shared";
-import { Button, Icon, Inline, Panel, SegmentedControl, Spinner, Stack, Text, TextArea, TextField } from "@memegen/ui";
+import { Button, Field, Icon, Inline, Panel, SegmentedControl, Spinner, Stack, Text, TextArea, TextField } from "@memegen/ui";
 import { assetUrl, countTemplates, createTemplate, fetchAssetBlob, getLimits, listFonts, listTemplates, uploadAsset } from "../api.ts";
 import { useAiSettings } from "../aiSettings.ts";
 import { useUser } from "../auth.tsx";
@@ -44,20 +44,29 @@ export function AiCreator() {
   const agent = settings.text;
   const [search, setSearch] = useState("");
   const [source, setSource] = useState<Template | null>(null);
+  const [choosing, setChoosing] = useState(true);
+  const [hovered, setHovered] = useState<Template | null>(null);
   const [draft, setDraft] = useState<CreatorDraft | null>(null);
   const [description, setDescription] = useState("");
   const [title, setTitle] = useState("");
+  const [titleMissing, setTitleMissing] = useState(false);
   const [mode, setMode] = useState<"quick" | "ai">("quick");
   const [step, setStep] = useState("");
   const [action, setAction] = useState<Action | null>(null);
   const q = useDebounced(search.trim(), 300);
   const results = useAsync(`ai-templates:${q}`, () => (q ? listTemplates({ q, limit: PICKER_LIMIT }) : Promise.resolve(null)));
+  const matches = q === search.trim() ? results.data : null;
   const start = useAsync("ai-random-template", randomTemplate);
   const searchPlaceholder = useTemplateSearchPlaceholder();
   const fonts = useAsync("creator-fonts", listFonts);
   const current = useMemo(() => draft ?? (source && (source.kind === "multi" || fonts.data)
     ? initialDraft(source, defaultFontId(fonts.data?.items ?? []))
     : null), [draft, source, fonts.data]);
+  const previewTemplate = hovered ?? source ?? start.data;
+  const previewDraft = useMemo(() => previewTemplate?.id === source?.id ? current
+    : previewTemplate && (previewTemplate.kind === "multi" || fonts.data)
+      ? initialDraft(previewTemplate, defaultFontId(fonts.data?.items ?? []))
+      : null, [previewTemplate, source, current, fonts.data]);
   const boxes = current ? draftTarget(current).boxes : [];
   const initial = current ? startingText(current) : "";
   const create = useAction();
@@ -68,17 +77,22 @@ export function AiCreator() {
   const touched = useRef(false);
 
   function choose(template: Template) {
-    setSource(template);
-    setDraft(null);
+    touched.current = true;
+    if (template.id !== source?.id) {
+      setSource(template);
+      setDraft(null);
+      setDescription("");
+    }
     setSearch(template.name);
-    setDescription("");
+    setHovered(null);
+    setChoosing(false);
     create.setError(null);
   }
 
-  // Begin with the random template, unless the user got there first.
+  // Suggest a random template without committing it; only a result click starts editing.
   const random = start.data;
   useEffect(() => {
-    if (random && !touched.current) choose(random);
+    if (random && !touched.current) setSearch(random.name);
   }, [random]);
 
   function editCaption(id: string, text: string) {
@@ -152,7 +166,11 @@ export function AiCreator() {
   }
 
   function run(to: Action) {
-    if (!source || !current || create.busy || (to === "publish" && !title.trim())) return;
+    if (choosing || !source || !current || create.busy) return;
+    if (to === "publish" && !title.trim()) {
+      setTitleMissing(true);
+      return;
+    }
     const from = source;
     setAction(to);
     setStep("Working…");
@@ -180,43 +198,63 @@ export function AiCreator() {
     <Panel heading="Quick Creator" className="ai-creator" data-testid="ai-creator" aria-busy={start.loading}>
       <div className="ai-creator-body">
         <div className="ai-creator-preview">
-          {source && current ? (
-            <TemplateCanvas template={source} draft={current} onOpen={create.busy ? null : () => run("editor")} />
+          {previewTemplate && previewDraft ? (
+            <TemplateCanvas template={previewTemplate} draft={previewDraft} onOpen={choosing || create.busy ? null : () => run("editor")} />
           ) : start.error !== null ? (
             <ErrorView error={start.error} />
-          ) : source && fonts.error !== null ? (
+          ) : previewTemplate && fonts.error !== null ? (
             <ErrorView error={fonts.error} />
-          ) : start.loading || (source && fonts.loading) ? (
+          ) : start.loading || (previewTemplate && fonts.loading) ? (
             <Spinner label="Picking a template…" />
           ) : (
             <Text tone="muted">{start.data ? "Pick a template." : "No templates yet."}</Text>
           )}
         </div>
         <Stack className="ai-creator-form">
-          <TextField
-            type="search"
-            label="Template"
-            placeholder={searchPlaceholder}
-            value={search}
-            disabled={create.busy}
-            onFocus={() => { touched.current = true; }}
-            onChange={(e) => {
-              touched.current = true;
-              setSearch(e.target.value);
-            }}
-            data-testid="ai-template-search"
-          />
-          {/* Always rendered, one result row tall, so results arriving or clearing never move the form below. */}
-          <div className="ai-template-results" data-testid="ai-template-results">
-            {results.error !== null && <ErrorView error={results.error} />}
-            {results.data && results.data.items.length === 0 && (
+          <div className="creator-toolbar" data-choosing={choosing} data-testid="creator-toolbar">
+            <div className="creator-toolbar-modes">
+              {!choosing && source && <SegmentedControl<"quick" | "ai" | "editor">
+                size="sm"
+                aria-label="Creator mode"
+                value={mode}
+                onChange={(next) => next === "editor" ? run("editor") : setMode(next)}
+                options={[
+                  { value: "quick", label: "Quick", testId: "creator-tab-quick", disabled: create.busy },
+                  { value: "ai", label: "AI", testId: "creator-tab-ai", disabled: create.busy },
+                  { value: "editor", label: label("editor", "Full editor"), testId: "ai-full-editor", disabled: !current || create.busy },
+                ]}
+                data-testid="creator-tabs"
+              />}
+            </div>
+            <TextField
+              type="search"
+              aria-label="Template"
+              title={source?.name}
+              className="creator-toolbar-search"
+              placeholder={searchPlaceholder}
+              value={search}
+              disabled={create.busy}
+              onFocus={() => { touched.current = true; setChoosing(true); setHovered(null); }}
+              onClick={() => { touched.current = true; setChoosing(true); setHovered(null); }}
+              onChange={(e) => {
+                touched.current = true;
+                setSearch(e.target.value);
+                setChoosing(true);
+                setHovered(null);
+              }}
+              data-testid="ai-template-search"
+            />
+          </div>
+          {choosing && <div className="ai-template-results" data-testid="ai-template-results">
+            {q === search.trim() && results.error !== null && <ErrorView error={results.error} />}
+            {matches && matches.items.length === 0 && (
               <Text size="sm" tone="muted">
                 No templates match “{q}”.
               </Text>
             )}
-            {results.data && results.data.items.length > 0 && (
+            {matches && matches.items.length > 0 && (
               <div className="ai-template-options">
-                {results.data.items.map((t) => (
+                {matches.items.map((t) => (
                   <button
                     key={t.id}
                     type="button"
@@ -224,6 +262,10 @@ export function AiCreator() {
                     title={`Use “${t.name}”`}
                     aria-pressed={t.id === source?.id}
                     onClick={() => choose(t)}
+                    onMouseEnter={() => setHovered(t)}
+                    onMouseLeave={() => setHovered(null)}
+                    onFocus={() => setHovered(t)}
+                    onBlur={() => setHovered(null)}
                     disabled={create.busy}
                     data-testid="ai-template-option"
                     data-template-id={t.id}
@@ -234,20 +276,10 @@ export function AiCreator() {
                 ))}
               </div>
             )}
-          </div>
-          <SegmentedControl<"quick" | "ai" | "editor">
-            aria-label="Creator mode"
-            value={mode}
-            onChange={(next) => next === "editor" ? run("editor") : setMode(next)}
-            options={[
-              { value: "quick", label: "Quick", testId: "creator-tab-quick", disabled: create.busy },
-              { value: "ai", label: "AI", testId: "creator-tab-ai", disabled: create.busy },
-              { value: "editor", label: label("editor", "Full editor"), testId: "ai-full-editor", disabled: !current || create.busy },
-            ]}
-            data-testid="creator-tabs"
-          />
+          </div>}
+          {!choosing && source && <>
           {mode === "quick" ? (
-            <Stack data-testid="creator-quick-panel">
+            <Stack className="creator-captions" data-testid="creator-quick-panel">
               {boxes.map((box) => (
                 <TextArea
                   key={box.id}
@@ -293,15 +325,20 @@ export function AiCreator() {
               )}
             </Stack>
           )}
-          <TextField
-            label="Title (required to publish)"
-            value={title}
-            maxLength={MEME_TITLE_MAX_LENGTH}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Add a title"
-            disabled={create.busy}
-            data-testid="ai-title"
-          />
+          <Field label="Title" className="creator-title">
+            <TextField
+              value={title}
+              maxLength={MEME_TITLE_MAX_LENGTH}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (e.target.value.trim()) setTitleMissing(false);
+              }}
+              aria-invalid={titleMissing || undefined}
+              placeholder="Add a title"
+              disabled={create.busy}
+              data-testid="ai-title"
+            />
+          </Field>
           <Inline justify="between">
             <Inline>
               <Button icon={<Icon name="down" />} disabled={!current || create.busy} onClick={() => run("download")} data-testid="creator-download">
@@ -313,11 +350,12 @@ export function AiCreator() {
                 </Button>
               )}
             </Inline>
-            <Button variant="primary" disabled={!current || !title.trim() || create.busy} onClick={() => run("publish")} data-testid="ai-publish">
+            <Button variant="primary" disabled={!current || create.busy} onClick={() => run("publish")} data-testid="ai-publish">
               {label("publish", "Publish")}
             </Button>
           </Inline>
           {create.error !== null && <ErrorView error={create.error} testId="ai-error" />}
+          </>}
         </Stack>
       </div>
     </Panel>

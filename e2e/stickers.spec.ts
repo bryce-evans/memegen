@@ -1,13 +1,19 @@
+import { readFileSync } from "node:fs";
 import type { ImageLayer, Meme, Page, Sticker } from "@memegen/shared";
 import { expect, scoped, test } from "./test.ts";
 import { apiGet, apiTemplate, apiUser, fixture, memeIdFromUrl, outputPixel, signIn, stagePixels } from "./helpers.ts";
 
-test("stickers: + Sticker on Create takes PNGs up to 512x512; Add sticker puts one on a meme and its export", async ({ page, request }) => {
+test("stickers: the upload card takes PNGs up to 512x512; Add sticker puts one on a meme and its export", async ({ page, request }) => {
   const username = scoped("stickerbook");
   await page.goto("/create");
   await signIn(page, username);
 
+  const mutations: string[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && ["/storage/assets", "/api/stickers"].includes(new URL(req.url()).pathname)) mutations.push(req.url());
+  });
   // Only PNGs up to 512x512: a bigger PNG and a JPEG are refused with the reason, before anything is stored.
+  await page.getByTestId("add-sticker").click();
   const file = page.getByTestId("new-sticker-file");
   const error = page.getByTestId("new-sticker-error");
   await file.setInputFiles(fixture("still.png"));
@@ -16,6 +22,19 @@ test("stickers: + Sticker on Create takes PNGs up to 512x512; Add sticker puts o
   await expect(error).toContainText("stickers must be PNG");
 
   await file.setInputFiles(fixture("sticker.png"));
+  await expect(page.getByTestId("upload-confirm")).toBeEnabled();
+  await expect(page.getByTestId("upload-preview")).toHaveAttribute("data-filename", "sticker.png");
+  await expect(page.getByTestId("upload-preview-media")).toHaveAttribute("src", /^blob:/);
+  // Repeating a single-file selection replaces rather than appends.
+  await file.setInputFiles({ name: "replacement.png", mimeType: "image/png", buffer: readFileSync(fixture("sticker.png")) });
+  await expect(page.getByTestId("upload-dialog")).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByTestId("upload-preview")).toHaveCount(1);
+  await expect(page.getByTestId("upload-preview")).toHaveAttribute("data-filename", "replacement.png");
+  await file.setInputFiles(fixture("sticker.png"));
+  await expect(page.getByTestId("upload-dialog")).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByTestId("upload-preview")).toHaveAttribute("data-filename", "sticker.png");
+  expect(mutations).toEqual([]);
+  await page.getByTestId("upload-confirm").click();
   const added = page.getByTestId("new-sticker-added");
   await expect(added).toContainText("Added sticker “sticker”");
   await expect(error).toBeHidden();

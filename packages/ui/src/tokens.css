@@ -71,6 +71,7 @@
   --ui-color-state-press: rgb(255 255 255 / 0.08);
   /* Behind a hovered clickable card (the meme feeds): a light veil on dark skins, a dark one on light skins. */
   --ui-color-card-hover: rgb(255 255 255 / 0.1);
+  --ui-color-card-glow: #9bdcff;
   --ui-color-header-bg: rgb(15 17 21 / 0.92);
   --ui-header-backdrop: blur(8px);
   --ui-color-sidebar-bg: transparent;

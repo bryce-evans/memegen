@@ -11,8 +11,7 @@ async function pickTemplate(creator: Locator, template: Template, ai = true): Pr
   await creator.locator(`[data-testid="ai-template-option"][data-template-id="${template.id}"]`).click();
   await expect(creator.getByTestId("ai-canvas")).toHaveAttribute("data-template-id", template.id);
   await expect(creator.getByTestId("ai-canvas")).toHaveAttribute("data-ready", "true");
-  const toggle = creator.getByTestId("creator-ai-toggle");
-  if ((await toggle.getAttribute("aria-expanded") === "true") !== ai) await toggle.click();
+  await creator.getByTestId(ai ? "creator-tab-ai" : "creator-tab-quick").click();
 }
 
 /** Set the Agent Provider (`text`) or Image Generator (`image`) through the profile's API Keys tab (already open). */
@@ -44,11 +43,13 @@ test("Creator: AI set in the profile; the Agent Provider rewrites the template's
   const creator = page.getByTestId("ai-creator");
 
   // AI setup is optional: manual captions and download remain available without a provider.
-  await pickTemplate(creator, template);
+  await pickTemplate(creator, template, false);
   await expect(creator.getByTestId("creator-caption").first()).toBeEnabled();
   await expect(creator.getByTestId("creator-download")).toBeEnabled();
   await expect(creator.getByTestId("ai-publish")).toBeDisabled();
   await expect(creator.getByTestId("ai-full-editor")).toBeEnabled();
+  await creator.getByTestId("creator-tab-ai").click();
+  await expect(creator.getByTestId("creator-caption")).toHaveCount(0);
   await creator.getByTestId("creator-ai-settings").click();
   await expect(page.getByTestId("profile-tab-ai")).toHaveAttribute("aria-pressed", "true");
 
@@ -93,6 +94,11 @@ test("Creator: AI set in the profile; the Agent Provider rewrites the template's
   const directions = "Top text: when the build passes\nBottom text: first try\ntop section: nobody:\nmod: put a party hat on it";
   await creator.getByTestId("ai-describe").fill(directions);
   await update(creator, 1);
+  await creator.getByTestId("creator-tab-quick").click();
+  await expect(creator.getByTestId("creator-caption").nth(0)).toHaveValue("when the build passes");
+  await expect(creator.getByTestId("ai-describe")).toHaveCount(0);
+  await creator.getByTestId("creator-tab-ai").click();
+  await expect(creator.getByTestId("ai-describe")).toHaveValue(directions);
   await creator.getByTestId("ai-title").fill("My generated-image draft");
   await expect(page).toHaveURL(/\/create$/);
   await creator.getByTestId("ai-full-editor").click();
@@ -149,7 +155,9 @@ test("Creator: Update with text-only directions from Claude fills the template's
   // AI cannot add boxes; a manual correction between AI updates must survive a change to the other caption.
   await creator.getByTestId("ai-describe").fill("me reading the docs\nme after reading the docs\nsame bug");
   await update(creator, 1);
+  await creator.getByTestId("creator-tab-quick").click();
   await creator.getByTestId("creator-caption").nth(0).fill("My manual correction");
+  await creator.getByTestId("creator-tab-ai").click();
   await creator.getByTestId("ai-describe").fill("Bottom text: same bug");
   await update(creator, 3);
   await creator.getByTestId("ai-title").fill("My continued caption draft");
@@ -333,7 +341,8 @@ test("Quick Creator: keyless captions preview, download without a title, switch 
   await page.goto("/create");
   await signIn(page, username);
   const creator = page.getByTestId("ai-creator");
-  await expect(creator.getByTestId("creator-ai-toggle")).toHaveAttribute("aria-expanded", "false");
+  await expect(creator.getByTestId("creator-tab-quick")).toHaveAttribute("aria-pressed", "true");
+  await expect(creator.getByTestId("creator-ai-panel")).toHaveCount(0);
   await pickTemplate(creator, template, false);
   const captions = creator.getByTestId("creator-caption");
   const canvas = creator.getByTestId("ai-canvas");
@@ -346,6 +355,12 @@ test("Quick Creator: keyless captions preview, download without a title, switch 
   await captions.nth(0).fill("No key, just captions");
   await captions.nth(1).fill("");
   await expect.poll(pixels).not.toBe(before);
+  await creator.getByTestId("creator-tab-ai").click();
+  await expect(captions).toHaveCount(0);
+  await expect(creator.getByTestId("ai-no-agent")).toBeVisible();
+  await creator.getByTestId("creator-tab-quick").click();
+  await expect(captions.nth(0)).toHaveValue("No key, just captions");
+  await expect(captions.nth(1)).toHaveValue("");
   await expect(creator.getByTestId("ai-publish")).toBeDisabled();
   const [quickDownload] = await Promise.all([
     page.waitForEvent("download"),

@@ -77,6 +77,18 @@ export function PanelWorkspace({ session }: { session: PanelSession }) {
     if (selectedId === id) setSelectedId(null);
   }
 
+  function removePackImage(asset: Asset) {
+    if (storedPack.some((a) => a.id === asset.id)) return;
+    setPack((p) => p.filter((a) => a.id !== asset.id));
+    setPanels((ps) => ps.filter((p) => p.assetId !== asset.id));
+    if (panels.some((p) => p.id === selectedId && p.assetId === asset.id)) setSelectedId(null);
+    setImages((prev) => {
+      const next = new Map(prev);
+      next.delete(asset.id);
+      return next;
+    });
+  }
+
   const render = () => exportPanels(set, images, panelExportSize(panelSetGrid(set, images), limits));
 
   /** The template's cover: its default panels, rendered and uploaded like a meme. */
@@ -101,19 +113,14 @@ export function PanelWorkspace({ session }: { session: PanelSession }) {
             <PackPanel
               pack={pack}
               limits={limits}
-              locked={(asset) =>
-                storedPack.some((a) => a.id === asset.id)
-                  ? "Saved pack images can't be removed"
-                  : panels.some((p) => p.assetId === asset.id)
-                    ? "A panel shows this image"
-                    : null
-              }
+              locked={(asset) => storedPack.some((a) => a.id === asset.id) ? "Saved pack images can't be removed" : null}
               onAdded={imagesAdded}
-              onRemove={(asset) => setPack((p) => p.filter((a) => a.id !== asset.id))}
+              onRemove={removePackImage}
             />
           )}
           <PanelList
             heading={authoring ? "Default Setup" : "Panels"}
+            allowEmpty={authoring}
             layout={set.layout}
             grid={set.grid}
             mirror={set.mirror}

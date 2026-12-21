@@ -14,6 +14,8 @@ import { contentUrl } from "../../api.ts";
 export interface PanelListProps {
   /** "Panels" for a meme; "Default Setup" while authoring a template, whose panels become its defaults. */
   heading: string;
+  /** Template drafts may be empty; memes must keep at least one panel. */
+  allowEmpty: boolean;
   layout: PanelLayout;
   grid: boolean;
   mirror: boolean;
@@ -41,7 +43,7 @@ const LAYOUT_OPTIONS = [
  * which pack image it shows. Picking an image only changes the panel's reference to it; the image itself is never edited.
  */
 export function PanelList(props: PanelListProps) {
-  const { heading, layout, grid, mirror, fontSize, panels, pack, selectedId, onStyle, onSelect, onAdd, onRemove, onMove, onUpdate } = props;
+  const { heading, allowEmpty, layout, grid, mirror, fontSize, panels, pack, selectedId, onStyle, onSelect, onAdd, onRemove, onMove, onUpdate } = props;
   return (
     <Panel heading={heading} className="layer-panel">
       <div className="panel-style">
@@ -84,7 +86,7 @@ export function PanelList(props: PanelListProps) {
                       variant="quiet"
                       className="danger-icon"
                       onClick={() => onRemove(panel.id)}
-                      disabled={panels.length === 1}
+                      disabled={!allowEmpty && panels.length === 1}
                       label="Remove panel"
                       data-testid="remove-panel"
                     >

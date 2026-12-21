@@ -113,7 +113,7 @@ export async function createCaptionPreview(
     }
     await waitForImage(image, signal);
     if (signal.aborted) return;
-    let layers = manifestLayers(entry, fonts, image.naturalWidth);
+    let layers = manifestLayers(entry, fonts);
     try {
       await ensureLayerFonts(layers, (id) => fontUrls[id]!);
     } catch {
@@ -134,7 +134,7 @@ export async function createCaptionPreview(
         return;
       }
       decoded = media;
-      layers = manifestLayers(entry, fonts, media.width, media.duration);
+      layers = manifestLayers(entry, fonts, media.duration);
     }
     // Stills draw directly from the image; no CORS fetch or canvas readback is needed.
 

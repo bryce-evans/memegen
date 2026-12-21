@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { decodeMedia, loadAssetImages, type AssetImages, type DecodedMedia } from "@memegen/render";
 import {
+  MAX_PACK_IMAGES,
+  MAX_PANELS,
+  newPanel,
   PANEL_FONT_SIZE_DEFAULT,
   layersSchema,
   topBottomLayers,
@@ -20,7 +23,7 @@ import { defaultFontId, templateLayers, templatePanels, type EditorDraft } from 
  */
 export interface SourceRef {
   kind: Source["kind"] | "new-panels";
-  /** Empty for `new-panels`. */
+  /** Asset ID, or a comma-separated pack of asset IDs for `new-panels` (empty to start from scratch). */
   id: string;
 }
 
@@ -33,12 +36,12 @@ export type Source =
   | { kind: "edit-template"; template: Template }
   | { kind: "meme"; meme: Meme };
 
-/** Multi-panel editor sources; `new-panels` builds a new multi-panel template, its pack uploaded in the editor. */
+/** Multi-panel sources; new packs may start with images uploaded from the Create modal. */
 export type PanelSource =
   | { kind: "template"; template: Template }
   | { kind: "edit-template"; template: Template }
   | { kind: "meme"; meme: Meme; template: Template }
-  | { kind: "new-panels" };
+  | { kind: "new-panels"; pack: Asset[] };
 
 export interface MediaSession {
   type: "media";
@@ -73,7 +76,7 @@ export function sourceRef(params: URLSearchParams): SourceRef | null {
   if (editId) return { kind: "edit-template", id: editId };
   const assetId = params.get("newTemplate");
   if (assetId) return { kind: "new-template", id: assetId };
-  return params.has("newPanels") ? { kind: "new-panels", id: "" } : null;
+  return params.has("newPanels") ? { kind: "new-panels", id: params.get("newPanels")! } : null;
 }
 
 
@@ -87,15 +90,21 @@ export const EDITOR_TITLES: Record<SourceRef["kind"], string> = {
 };
 
 
-async function loadSource({ kind, id }: SourceRef): Promise<Source | { kind: "new-panels" }> {
-  if (kind === "new-panels") return { kind };
+async function loadSource({ kind, id }: SourceRef): Promise<Source | Extract<PanelSource, { kind: "new-panels" }>> {
+  if (kind === "new-panels") {
+    const ids = id ? [...new Set(id.split(","))] : [];
+    if (ids.length > MAX_PACK_IMAGES) throw new Error(`A pack can contain at most ${MAX_PACK_IMAGES} images.`);
+    const pack = await Promise.all(ids.map(getAsset));
+    if (pack.some((asset) => asset.kind !== "image")) throw new Error("A panel pack can contain only still images.");
+    return { kind, pack };
+  }
   if (kind === "meme") return { kind, meme: await getMeme(id) };
   if (kind === "template" || kind === "edit-template") return { kind, template: await getTemplate(id) };
   return { kind, asset: await getAsset(id) };
 }
 
 /** The multi-panel view of a source, or null when its template is a single image/GIF/video. */
-async function panelSource(source: Source | { kind: "new-panels" }): Promise<PanelSource | null> {
+async function panelSource(source: Source | Extract<PanelSource, { kind: "new-panels" }>): Promise<PanelSource | null> {
   switch (source.kind) {
     case "new-panels":
       return source;
@@ -123,7 +132,13 @@ function initialLayers(source: Source, fontId: string | null, aiLayers: Layer[] 
 /** Pack and starting panel set for a multi-panel source. */
 function initialPanels(source: PanelSource, draft: EditorDraft | null): { pack: Asset[]; set: PanelSet } {
   if (source.kind === "new-panels") {
-    return { pack: [], set: { layout: "vertical", grid: true, mirror: false, fontSize: PANEL_FONT_SIZE_DEFAULT, panels: [] } };
+    return {
+      pack: source.pack,
+      set: {
+        layout: "vertical", grid: true, mirror: false, fontSize: PANEL_FONT_SIZE_DEFAULT,
+        panels: source.pack.slice(0, MAX_PANELS).map((asset) => newPanel(asset.id)),
+      },
+    };
   }
   const spec = source.template.panels;
   if (!spec) throw new Error("this template has no image pack");

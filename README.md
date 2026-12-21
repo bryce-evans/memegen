@@ -13,7 +13,7 @@ A self-hosted editor and community for image, GIF, and video memes. Start with a
 - **Templates or your own media.** Search the template library, upload an image or video, or start with a blank canvas.
 - **Quick captions, no API key.** Edit a template's captions in Quick Creator, preview immediately, and download without a title. Publish with a title or continue in the full editor.
 - **A full visual editor.** Add text, images, and stickers. Move, resize, and rotate layers; customize fonts, colors, and outlines.
-- **Optional AI assistance.** Expand AI assistance in Quick Creator to describe changes, then refine the result manually or in the full editor. Bring your own provider key—ordinary editing needs none.
+- **Optional AI assistance.** Select Quick Creator's AI tab to write captions and change the background image with one prompt, then refine in Quick or open Full editor. Bring your own provider keys—ordinary editing needs none.
 
 ## Beyond a single image
 

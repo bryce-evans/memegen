@@ -43,7 +43,7 @@ export function PanelStage({ set, images, selectedId, onSelect, preview = false 
   if (empty) {
     return (
       <div className="stage">
-        <EmptyState data-testid="panel-empty" title="No panels yet" description="Add images to the pack; each one starts a panel." />
+        <EmptyState data-testid="panel-empty" title="No panels yet" description="Add a panel from the image pack, or upload images to start new panels." />
       </div>
     );
   }

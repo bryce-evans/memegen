@@ -27,7 +27,10 @@ test("templates: add one, add a variation, add tags, use the variation with a br
   await page.getByTestId("nav-create").click();
 
   // Add a template: upload, then place its default text in the Template Editor (top/bottom preset).
+  await page.getByTestId("add-template").click();
   await page.getByTestId("new-template-file").setInputFiles(fixture("still.png"));
+  await expect(page.getByTestId("upload-confirm")).toBeEnabled();
+  await page.getByTestId("upload-confirm").click();
   await expect(page).toHaveURL(/\/create\?newTemplate=[0-9a-f-]{36}$/);
   await expect(page.getByTestId("editor-title")).toHaveText("Template Editor");
   await expect(page.getByTestId("stage-canvas")).toHaveAttribute("data-ready", "true");

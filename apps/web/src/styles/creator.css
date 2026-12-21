@@ -6,7 +6,7 @@
  */
 /*
  * The preview retains space up to its cap and search results reserve one row.
- * Caption fields follow the selected template; optional AI controls expand on demand.
+ * Quick/AI mode controls follow search results; Full editor continues the same draft.
  */
 .ai-creator-body {
   --ai-creator-preview-height: 28rem;
@@ -100,19 +100,37 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--ui-space-5);
 }
-/* Upload tiles: art above a black panel with white text, in every skin; tiles in a row share a height, buttons at the bottom. */
-.add-card {
+/* Upload tiles are whole-card buttons; preserve the black artwork surface in every skin. */
+:root .add-content .add-card {
   --ui-color-text: var(--ui-color-on-scrim);
   --ui-color-text-muted: color-mix(in srgb, var(--ui-color-on-scrim) 72%, transparent);
+  --ui-button-bg: var(--ui-color-art-bg);
+  --ui-button-hover-bg: var(--ui-color-art-bg);
+  --ui-button-fg: var(--ui-color-on-scrim);
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  padding: 0;
+  border: none;
+  white-space: normal;
+  text-align: left;
+  font-weight: var(--ui-font-weight-regular);
   min-width: 0;
   overflow: hidden;
   border-radius: var(--ui-radius-card);
   background: var(--ui-color-art-bg);
   color: var(--ui-color-on-scrim);
+  cursor: pointer;
+  transition: box-shadow var(--ui-duration-fast);
+}
+:root .add-content .add-card:is(:hover, :focus-visible) {
+  box-shadow: 0 0 16px 4px var(--ui-color-card-glow);
 }
 .add-card-media {
+  display: block;
+  width: 100%;
   line-height: 0;
   overflow: hidden;
 }
@@ -139,12 +157,117 @@
 .add-card-body > .ui-text {
   margin: 0;
 }
-.add-card-actions {
+.upload-dialog {
+  width: min(calc(36rem + 100px), calc(100vw - 2 * var(--ui-space-5)));
+}
+.upload-dialog .ui-dialog-head {
+  position: relative;
+  min-height: 72px;
+  margin-bottom: 0;
+}
+.upload-dialog .ui-dialog-title {
+  padding-inline-end: calc(144px + var(--ui-space-3));
+  padding-block: var(--ui-space-3);
+  min-width: 0;
+}
+.upload-dialog-character-frame {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: calc(var(--ui-control-height-sm) + var(--ui-space-3));
+  width: 144px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.upload-dialog-character {
+  display: block;
+  width: 144px;
+  height: 144px;
+  object-fit: contain;
+  object-position: top;
+}
+.upload-dialog-character-frame--meme-man {
+  inset-block-start: calc(-1 * var(--ui-space-1));
+}
+.upload-dialog-character-frame--meme-man .upload-dialog-character {
+  transform: scale(0.78);
+  transform-origin: top center;
+}
+.upload-dialog .ui-dialog-close {
+  flex-shrink: 0;
+}
+@media (max-width: 480px) {
+  .upload-dialog .ui-dialog-title {
+    padding-inline-end: calc(96px + var(--ui-space-3));
+  }
+  .upload-dialog-character-frame {
+    width: 96px;
+  }
+  .upload-dialog-character {
+    width: 96px;
+    height: 96px;
+  }
+}
+:root .upload-dialog .upload-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ui-space-5);
+  padding: var(--ui-space-8);
+  border: var(--ui-focus-ring-width) dashed var(--ui-color-border-strong);
+  text-align: center;
+}
+:root .upload-dialog .upload-dropzone[data-dragging="true"] {
+  border-color: var(--ui-color-card-glow);
+  box-shadow: inset 0 0 16px var(--ui-color-card-glow);
+}
+.upload-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--ui-space-2);
-  margin-top: auto;
-  padding-top: var(--ui-space-3);
+  gap: var(--ui-space-3);
+}
+.upload-actions .upload-submit {
+  margin-inline-start: auto;
+}
+.upload-previews {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ui-space-4);
+  max-height: min(35vh, 22rem);
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.upload-previews > li {
+  min-width: 0;
+}
+.upload-previews > li:only-child {
+  grid-column: 1 / -1;
+}
+.upload-preview-card {
+  height: 100%;
+}
+.upload-preview-card :is(img, video) {
+  display: block;
+  width: 100%;
+  height: 8rem;
+  object-fit: contain;
+  background: var(--ui-color-surface-sunken);
+  border-radius: var(--ui-radius-sm);
+}
+.upload-preview-details {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-3);
+  margin-top: var(--ui-space-3);
+}
+.upload-preview-details .ui-text {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.upload-preview-details .ui-icon-button {
+  flex: none;
 }
 .add-card--art .add-card-media video {
   aspect-ratio: 16 / 9;
@@ -157,6 +280,7 @@
  * looping. Leaving the card lifts both back up together.
  */
 .brain-stack {
+  display: block;
   position: relative;
   aspect-ratio: 16 / 9;
 }
@@ -197,10 +321,12 @@
  * Touch screens without hover show them on.
  */
 .sticker-art {
+  display: block;
   aspect-ratio: 16 / 9;
   overflow: hidden;
 }
 .sticker-art-photo {
+  display: block;
   position: relative;
 }
 .sticker-art .sticker-art-glasses {

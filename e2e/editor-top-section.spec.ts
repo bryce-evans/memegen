@@ -1,6 +1,8 @@
-import type { Meme, TextLayer } from "@memegen/shared";
+import { readFileSync } from "node:fs";
+import { ASSETS_QUERY_MAX_LIMIT, type Asset, type Meme, type Page, type TextLayer } from "@memegen/shared";
 import { expect, scoped, test } from "./test.ts";
-import { apiGet, download, dragLayer, editFixture, memeIdFromUrl, outputPixel, pngSize, stagePixels } from "./helpers.ts";
+import { apiGet, download, dragLayer, editFixture, fixture, memeIdFromUrl, outputPixel, pngSize, stagePixels } from "./helpers.ts";
+import { E2E_ENV } from "./environment.ts";
 
 /** Stage canvas height / width (the width itself follows the aspect, so compare ratios). */
 const stageAspect = (page: import("@playwright/test").Page) =>
@@ -27,7 +29,6 @@ test("top section: dark and light themes preserve text colors, save, export, and
   let shown = await stagePixels(page);
   await items.first().getByTestId("layer-settings-toggle").click();
   const settings = items.first();
-  await expect(settings.getByTestId("layer-font-size")).toHaveValue("25");
   await settings.getByTestId("top-section-height").fill("10");
   await expect.poll(() => stageAspect(page)).toBeCloseTo((480 + 64) / 640, 2);
   const fontNames = await settings.getByTestId(/^font-option-/).allTextContents();
@@ -92,8 +93,6 @@ test("top section: dark and light themes preserve text colors, save, export, and
   expect([first.type, first.text, first.topSection]).toEqual(["text", "when the build passes", { height: 0.3, fontHeight: 0.1, dark: true }]);
   expect(Math.round(first.fontSize * 64)).toBe(Number(initialSize));
   expect(first.systemFont).toBe("arial");
-  expect((0.5 - first.x) * 640).toBeCloseTo(8, 6);
-  expect((0.5 - first.y) * 76).toBeCloseTo(8, 6);
 
   // The exported band has the same dimensions and black background as the preview.
   const output = await download(request, meme.outputAsset);
@@ -160,6 +159,15 @@ test("top section: a layer on the media drags all the way up through a band tall
 });
 
 test("caption presets are ordered and monochrome styles follow the theme without recoloring greentext", async ({ page, request }) => {
+  // This spec must not depend on the style-presets spec installing its font first.
+  const fonts = await apiGet<Page<Asset>>(request, `/storage/assets?kind=font&limit=${ASSETS_QUERY_MAX_LIMIT}`);
+  if (!fonts.items.some((font) => font.name === "Noto Sans Bold")) {
+    const response = await request.post(`${E2E_ENV.STORAGE_URL}/assets`, {
+      headers: { "x-internal-token": E2E_ENV.INTERNAL_TOKEN },
+      multipart: { file: { name: "NotoSans-Bold.ttf", mimeType: "font/ttf", buffer: readFileSync(fixture("NotoSans-Bold.ttf")) }, name: "Noto Sans Bold" },
+    });
+    expect(response.status()).toBe(201);
+  }
   await editFixture(page, request, scoped("arial-theme"), "still.png");
   await page.getByTestId("top-section-toggle").click();
   const item = page.getByTestId("layer-item").first();

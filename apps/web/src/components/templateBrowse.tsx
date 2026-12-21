@@ -1,9 +1,9 @@
-import { useRef, useState, type ComponentPropsWithoutRef, type FocusEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type FocusEvent, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { MEDIA_ACCEPT, PERIODS, STICKER_ACCEPT, STICKER_MAX_DIMENSION, type Period, type Sticker, type Template, type TemplateKind, type UploadLimits } from "@memegen/shared";
-import { cx, EmptyState, FileButton, Icon, LinkButton, Panel, SegmentedControl, Spinner, Text, TextField } from "@memegen/ui";
+import { IMAGE_ACCEPT, MAX_PACK_IMAGES, MEDIA_ACCEPT, PERIODS, STICKER_ACCEPT, STICKER_MAX_DIMENSION, supportedTypeForFile, type Period, type Sticker, type Template, type TemplateKind, type UploadLimits } from "@memegen/shared";
+import { Button, cx, Dialog, EmptyState, FileButton, Icon, IconButton, LinkButton, Panel, SegmentedControl, Spinner, Text, TextField } from "@memegen/ui";
 import { createSticker, getHotTemplates, listTemplates, uploadAsset } from "../api.ts";
-import { nameFromFile, precheckMedia, precheckSticker } from "../media.ts";
+import { nameFromFile, precheckMedia, precheckSticker, precheckStillImage } from "../media.ts";
 import { useAction } from "../useAction.ts";
 import { useAsync } from "../useAsync.ts";
 import { useDebounced } from "../useDebounced.ts";
@@ -18,6 +18,9 @@ import bigBrain2Poster from "../assets/create/big-brain-2-poster.jpg";
 import bigBrain3 from "../assets/create/big-brain-3.mp4";
 import bigBrain3Poster from "../assets/create/big-brain-3-poster.jpg";
 import dealWithIt from "../assets/create/deal-with-it.png";
+import memeMan from "../assets/create/meme-man.webp";
+import trollface from "../assets/create/trollface.webp";
+import doge from "../assets/intro/doge.png";
 import stickerPhoto from "../assets/create/shantanu.jpg";
 import { PERIOD_LABELS } from "../format.ts";
 import { TemplateGrid, useTemplateSearchPlaceholder } from "./templates.tsx";
@@ -157,36 +160,19 @@ function useHoverPlayback() {
   };
 }
 
-/**
- * Adding content, as three cards. A new template is the only way to bring in new media, since every meme is made
- * from a template: pick a file (pre-checked against `limits`, then uploaded) and place its text boxes in the Template
- * Editor. A multi-panel template's image pack is uploaded in its editor. A sticker is a small PNG added to the sticker
- * library (the Sticker button in the editor's Layers panel).
- */
+type UploadKind = "template" | "panels" | "sticker";
+
+/** The three upload entry points share a modal; every input method uses the same media checks. */
 export function AddContent({ limits }: { limits: UploadLimits | null }) {
-  const navigate = useNavigate();
-  const { busy, error, run } = useAction();
-  const sticker = useAction();
-  const [addedSticker, setAddedSticker] = useState<Sticker | null>(null);
-
-  function upload(file: File, caps: UploadLimits) {
-    void run(async () => {
-      const media = await precheckMedia(file, caps);
-      media.dispose();
-      const asset = await uploadAsset(file, file.name);
-      navigate(`/create?newTemplate=${asset.id}`);
-    });
+  const [kind, setKind] = useState<UploadKind | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (kind === null) opener.current?.focus();
+  }, [kind]);
+  function open(kind: UploadKind, button: HTMLButtonElement) {
+    opener.current = button;
+    setKind(kind);
   }
-
-  function addSticker(file: File, caps: UploadLimits) {
-    setAddedSticker(null);
-    void sticker.run(async () => {
-      await precheckSticker(file, caps);
-      const asset = await uploadAsset(file, file.name);
-      setAddedSticker(await createSticker({ name: nameFromFile(file.name) || "Sticker", assetId: asset.id }));
-    });
-  }
-
   const templateArt = useHoverPlayback();
   const brains = useHoverPlayback();
 
@@ -196,6 +182,7 @@ export function AddContent({ limits }: { limits: UploadLimits | null }) {
         <UploadTile
           className="add-card--art"
           data-testid="add-template"
+          onClick={(e) => open("template", e.currentTarget)}
           {...templateArt.cardProps}
           media={<video ref={templateArt.video} src={allYourBase} poster={allYourBasePoster} muted loop playsInline preload="none" aria-hidden />}
           title={
@@ -203,122 +190,313 @@ export function AddContent({ limits }: { limits: UploadLimits | null }) {
               <Icon name="image" /> Template
             </>
           }
-          actions={
-            <FileButton
-              icon={<Icon name="upload" />}
-              accept={MEDIA_ACCEPT}
-              disabled={busy || !limits}
-              data-testid="new-template-file"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (file && limits) upload(file, limits);
-              }}
-            >
-              {busy ? "Uploading…" : "Choose file"}
-            </FileButton>
-          }
+          aria-haspopup="dialog"
         >
-          <Text size="sm" tone="muted">
+          <Text as="span" size="sm" tone="muted">
             Upload a base template.
             <br />
             Images, GIFs, and short videos supported.
           </Text>
-          {error !== null && <ErrorView error={error} testId="new-template-error" />}
         </UploadTile>
         <UploadTile
           className="add-card--brains"
           data-testid="add-panels"
+          onClick={(e) => open("panels", e.currentTarget)}
           {...brains.cardProps}
           media={
             // Expanding brain, smallest on top: on hover the top two come loose and fall away, one after the other.
-            <div className="brain-stack" aria-hidden>
+            <span className="brain-stack" aria-hidden>
               {BRAINS.map(({ src, poster }, i) => (
                 <video key={src} ref={brains.video} className={`brain brain-${i + 1}`} src={src} poster={poster} muted loop playsInline preload="none" />
               ))}
-            </div>
+            </span>
           }
           title={
             <>
               <Icon name="grid" /> Multi-panel
             </>
           }
-          actions={
-            <LinkButton as={Link} to="/create?newPanels" icon={<Icon name="plus" />} data-testid="new-panel-template">
-              Build from images
-            </LinkButton>
-          }
+          aria-haspopup="dialog"
         >
-          <Text size="sm" tone="muted">
+          <Text as="span" size="sm" tone="muted">
             Template packs for flexible use.
           </Text>
         </UploadTile>
         <UploadTile
           className="add-card--sticker"
           data-testid="add-sticker"
+          onClick={(e) => open("sticker", e.currentTarget)}
           media={
             // The photo fills the tile's width and is cropped at the bottom to the other tiles' 16:9; the glasses sit
             // on the photo itself, so their placement survives the crop.
-            <div className="sticker-art" aria-hidden>
-              <div className="sticker-art-photo">
+            <span className="sticker-art" aria-hidden>
+              <span className="sticker-art-photo">
                 <img src={stickerPhoto} alt="" />
                 <img src={dealWithIt} alt="" className="sticker-art-glasses" />
-              </div>
-            </div>
+              </span>
+            </span>
           }
           title={
             <>
               <Icon name="star" /> Sticker
             </>
           }
-          actions={
-            <FileButton
-              icon={<Icon name="plus" />}
-              accept={STICKER_ACCEPT}
-              disabled={sticker.busy || !limits}
-              data-testid="new-sticker-file"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = "";
-                if (file && limits) addSticker(file, limits);
-              }}
-            >
-              {sticker.busy ? "Adding…" : "Choose PNG"}
-            </FileButton>
-          }
+          aria-haspopup="dialog"
         >
-          <Text size="sm" tone="muted">
-            A PNG up to {STICKER_MAX_DIMENSION}×{STICKER_MAX_DIMENSION}px that anyone can drop on
+          <Text as="span" size="sm" tone="muted">
+            A PNG up to {STICKER_MAX_DIMENSION}×{STICKER_MAX_DIMENSION}px that anyone can add to a meme.
           </Text>
-          {sticker.error !== null && <ErrorView error={sticker.error} testId="new-sticker-error" />}
-          {addedSticker && (
-            <Text size="sm" data-testid="new-sticker-added" data-sticker-id={addedSticker.id}>
-              Added sticker “{addedSticker.name}”. Add it to a meme with the Sticker button in the editor’s Layers panel.
-            </Text>
-          )}
         </UploadTile>
       </div>
+      {kind && <UploadDialog kind={kind} limits={limits} onClose={() => setKind(null)} />}
     </Panel>
   );
 }
 
-/** One Upload option: art over a black panel with its title, text, and (at the bottom) its action. Not a card: it sits inside the Upload card. */
+interface SelectedUpload {
+  file: File;
+  url: string;
+}
+
+function UploadDialog({ kind, limits, onClose }: { kind: UploadKind; limits: UploadLimits | null; onClose: () => void }) {
+  const navigate = useNavigate();
+  const { busy, error, run, setError } = useAction();
+  const working = useRef(false);
+  const urls = useRef(new Set<string>());
+  const [selection, setSelection] = useState<SelectedUpload[]>([]);
+  const [confirming, setConfirming] = useState(false);
+  const dragDepth = useRef(0);
+  const [dragging, setDragging] = useState(false);
+  const [addedSticker, setAddedSticker] = useState<Sticker | null>(null);
+  const panels = kind === "panels";
+  const sticker = kind === "sticker";
+  const accept = panels ? IMAGE_ACCEPT : sticker ? STICKER_ACCEPT : MEDIA_ACCEPT;
+  const heading = panels ? "Upload a multi-panel template" : sticker ? "Upload a sticker" : "New Template";
+
+  useEffect(() => {
+    const active = urls.current;
+    return () => {
+      for (const url of active) URL.revokeObjectURL(url);
+      active.clear();
+    };
+  }, []);
+
+  function release(items: SelectedUpload[]) {
+    for (const { url } of items) {
+      URL.revokeObjectURL(url);
+      urls.current.delete(url);
+    }
+  }
+
+  function selectFiles(files: File[]) {
+    if (!files.length || !limits || working.current) return;
+    working.current = true;
+    setAddedSticker(null);
+    void run(async (signal) => {
+      try {
+        if (!panels && files.length !== 1) throw new Error("Choose one file at a time.");
+        if (panels && selection.length + files.length > MAX_PACK_IMAGES) throw new Error(`Choose at most ${MAX_PACK_IMAGES} images for a pack.`);
+        // Validate the entire addition before changing the selection; nothing is uploaded yet.
+        for (const file of files) {
+          signal.throwIfAborted();
+          if (sticker) await precheckSticker(file, limits);
+          else if (panels) await precheckStillImage(file, limits);
+          else (await precheckMedia(file, limits)).dispose();
+        }
+        signal.throwIfAborted();
+        const incoming = files.map((file) => {
+          const url = URL.createObjectURL(file);
+          urls.current.add(url);
+          return { file, url };
+        });
+        if (!panels) release(selection);
+        setSelection(panels ? [...selection, ...incoming] : incoming);
+      } finally {
+        working.current = false;
+      }
+    });
+  }
+
+  function remove(item: SelectedUpload) {
+    if (working.current) return;
+    release([item]);
+    setSelection((previous) => previous.filter((selected) => selected.url !== item.url));
+    setError(null);
+  }
+
+  function confirm() {
+    if (!selection.length || !limits || working.current) return;
+    working.current = true;
+    setConfirming(true);
+    void run(async (signal) => {
+      try {
+        const assets = [];
+        for (const { file } of selection) {
+          signal.throwIfAborted();
+          assets.push(await uploadAsset(file, file.name, undefined, signal));
+        }
+        signal.throwIfAborted();
+        if (sticker) {
+          const added = await createSticker({ name: nameFromFile(selection[0]!.file.name) || "Sticker", assetId: assets[0]!.id });
+          signal.throwIfAborted();
+          setAddedSticker(added);
+          release(selection);
+          setSelection([]);
+        } else {
+          navigate(panels
+            ? `/create?newPanels=${assets.map((asset) => asset.id).join(",")}`
+            : `/create?newTemplate=${assets[0]!.id}`);
+        }
+      } finally {
+        working.current = false;
+        setConfirming(false);
+      }
+    });
+  }
+
+  function close() {
+    if (!working.current) onClose();
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={close}
+      heading={
+        <>
+          <span className={cx("upload-dialog-character-frame", panels && "upload-dialog-character-frame--meme-man")} aria-hidden="true">
+            <img className="upload-dialog-character" src={panels ? memeMan : sticker ? trollface : doge}
+              alt="" draggable={false} width={144} height={144} data-testid="upload-dialog-character" />
+          </span>
+          <span>{heading}</span>
+        </>
+      }
+      className="upload-dialog"
+      data-testid="upload-dialog"
+      aria-busy={busy}
+      onKeyDown={(e) => {
+        if (e.defaultPrevented || e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.nativeEvent.isComposing) return;
+        if (e.key !== "Escape" && e.key !== "Delete" && e.key !== "Backspace") return;
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      }}
+      onPaste={(e) => {
+        const files = [...e.clipboardData.files];
+        if (!files.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        selectFiles(files);
+      }}
+      onDragEnter={(e) => {
+        e.preventDefault();
+        dragDepth.current++;
+        setDragging(true);
+      }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = busy || !limits ? "none" : "copy";
+      }}
+      onDragLeave={(e) => {
+        e.preventDefault();
+        if (--dragDepth.current <= 0) {
+          dragDepth.current = 0;
+          setDragging(false);
+        }
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dragDepth.current = 0;
+        setDragging(false);
+        selectFiles([...e.dataTransfer.files]);
+      }}
+    >
+      <Panel className="upload-dropzone" data-testid="upload-dropzone" data-dragging={dragging}>
+        <Icon name="upload" />
+        <Text>Paste from your clipboard or drag and drop {panels ? "images" : "a file"} here.</Text>
+        <Text size="sm" tone="muted">
+          {panels ? `Choose up to ${MAX_PACK_IMAGES} still images.` : sticker
+            ? `PNG only, up to ${STICKER_MAX_DIMENSION}×${STICKER_MAX_DIMENSION}px.`
+            : "Images, GIFs, and short videos supported."}
+        </Text>
+        <FileButton
+          icon={<Icon name="upload" />}
+          accept={accept}
+          multiple={panels}
+          disabled={busy || !limits}
+          data-testid={panels ? "new-panels-file" : sticker ? "new-sticker-file" : "new-template-file"}
+          onChange={(e) => {
+            const files = [...(e.target.files ?? [])];
+            e.target.value = "";
+            selectFiles(files);
+          }}
+        >
+          {busy ? confirming ? "Uploading…" : "Checking files…" : selection.length ? panels ? "Add more files" : "Replace file" : panels ? "Choose files" : "Choose file"}
+        </FileButton>
+        {!limits && <Spinner label="Loading upload limits…" />}
+      </Panel>
+      {selection.length > 0 && (
+        <>
+          <Text size="sm" tone="muted">
+            {panels ? `${selection.length} / ${MAX_PACK_IMAGES} images selected. Add more or remove any below.` : "Review your selection below."}
+          </Text>
+          <ul className="upload-previews">
+            {selection.map((item) => (
+              <li key={item.url} data-testid="upload-preview" data-filename={item.file.name}>
+                <Panel variant="inset" className="upload-preview-card">
+                  {supportedTypeForFile(item.file.name, item.file.type)?.kind === "video"
+                    ? <video src={item.url} controls preload="metadata" data-testid="upload-preview-media" aria-label={item.file.name} />
+                    : <img src={item.url} alt={item.file.name} data-testid="upload-preview-media" />}
+                  <div className="upload-preview-details">
+                    <Text as="span" size="sm">{item.file.name}</Text>
+                    <IconButton size="sm" variant="quiet" label={`Remove ${item.file.name}`} disabled={busy}
+                      data-testid="upload-remove" onClick={() => remove(item)}>
+                      <Icon name="close" />
+                    </IconButton>
+                  </div>
+                </Panel>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {error !== null && <ErrorView error={error} testId={sticker ? "new-sticker-error" : "new-template-error"} />}
+      {addedSticker && (
+        <Text size="sm" role="status" data-testid="new-sticker-added" data-sticker-id={addedSticker.id}>
+          Added sticker “{addedSticker.name}”. Add it to a meme with the Sticker button in the editor’s Layers panel.
+        </Text>
+      )}
+      <div className="upload-actions">
+        {panels && (
+          <LinkButton as={Link} to="/create?newPanels" data-testid="new-panel-template" aria-disabled={busy}
+            onClick={(e) => { if (working.current) e.preventDefault(); }}>
+            Open the editor to split an image sheet
+          </LinkButton>
+        )}
+        <Button variant="primary" className="upload-submit" data-testid="upload-confirm" disabled={busy || !limits || selection.length === 0} onClick={confirm}>
+          {confirming ? "Uploading…" : "Upload"}
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
+
+/** The entire Upload tile is a native, keyboard-accessible button, with no nested controls. */
 function UploadTile({
   media,
   title,
-  actions,
   className,
   children,
   ...rest
-}: { media: ReactNode; title: ReactNode; actions: ReactNode } & Omit<ComponentPropsWithoutRef<"article">, "title">) {
+}: { media: ReactNode; title: ReactNode } & Omit<ComponentPropsWithoutRef<"button">, "title">) {
   return (
-    <article className={cx("add-card", className)} {...rest}>
-      <div className="add-card-media">{media}</div>
-      <div className="add-card-body">
-        <h3 className="add-card-title">{title}</h3>
+    <Button variant="quiet" className={cx("add-card", className)} {...rest}>
+      <span className="add-card-media">{media}</span>
+      <span className="add-card-body">
+        <span className="add-card-title">{title}</span>
         {children}
-        <div className="add-card-actions">{actions}</div>
-      </div>
-    </article>
+      </span>
+    </Button>
   );
 }

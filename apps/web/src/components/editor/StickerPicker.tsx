@@ -33,7 +33,7 @@ function StickerGrid({ onPick }: { onPick: (sticker: Sticker) => void }) {
     <>
       {list.error !== null && <ErrorView error={list.error} />}
       {!list.loading && list.items.length === 0 && list.error === null && (
-        <EmptyState title="No stickers yet." description="Add one with “+ Sticker” under New template on Create." />
+        <EmptyState title="No stickers yet." description="Add one with the Sticker upload card on Create." />
       )}
       {/* Most used first (the API ranks by posts, then saves). */}
       <ul className="sticker-grid" data-testid="sticker-grid" aria-busy={list.loading}>

@@ -8,6 +8,7 @@ test("upload caps are enforced before upload, with the reason shown", async ({ p
   await page.goto("/");
   await signIn(page, scoped("rulebreaker"));
   await page.getByTestId("nav-create").click();
+  await page.getByTestId("add-template").click();
   const input = page.getByTestId("new-template-file");
   await expect(input).toBeEnabled(); // waits for /storage/limits
   await input.setInputFiles(fixture("too-wide.gif"));

@@ -15,10 +15,35 @@ test("multi-panel: build a template from an image pack, make a meme with more pa
   const user = await apiUser(request, username);
 
   // New multi-panel template: uploading the pack starts one panel per image.
-  await page.getByTestId("new-panel-template").click();
+  await page.getByTestId("add-panels").click();
+  await page.getByTestId("new-panels-file").setInputFiles(fixture("panel-a.jpg"));
+  await expect(page.getByTestId("upload-dialog")).toHaveAttribute("aria-busy", "false");
+  await page.getByTestId("upload-confirm").click();
   await expect(page.getByTestId("editor-title")).toHaveText("Multi-panel Template Editor");
+  const name = `${username} brains`;
+  await page.getByTestId("template-name").fill(name);
+  await expect(page.getByTestId("template-save")).toBeEnabled();
+
+  // An author can empty the composition without discarding its image pack, then rebuild it.
+  await page.getByTestId("remove-panel").click();
+  await expect(page.getByTestId("panel-empty")).toBeVisible();
+  await expect(page.getByTestId("panel-item")).toHaveCount(0);
+  await expect(page.getByTestId("pack-item")).toHaveCount(1);
+  await expect(page.getByTestId("template-save")).toBeDisabled();
+  await page.getByTestId("add-panel").click();
+  await expect(page.getByTestId("panel-item")).toHaveCount(1);
+  await expect(page.getByTestId("stage-canvas")).toHaveAttribute("data-ready", "true");
+  await expect(page.getByTestId("template-save")).toBeEnabled();
+
+  // Removing an unsaved pack image also removes every panel referencing it.
+  await page.getByTestId("add-panel").click();
+  await expect(page.getByTestId("panel-item")).toHaveCount(2);
+  await page.getByTestId("pack-item-remove").click();
+  await expect(page.getByTestId("pack-item")).toHaveCount(0);
+  await expect(page.getByTestId("panel-item")).toHaveCount(0);
   await expect(page.getByTestId("panel-empty")).toBeVisible();
   await expect(page.getByTestId("template-save")).toBeDisabled();
+  await expect(page.getByTestId("add-panel")).toBeDisabled();
   await page.getByTestId("pack-file").setInputFiles([fixture("panel-a.jpg"), fixture("panel-b.jpg")]);
   await expect(page.getByTestId("pack-item")).toHaveCount(2);
   await expect(page.getByTestId("panel-item")).toHaveCount(2);
@@ -28,8 +53,7 @@ test("multi-panel: build a template from an image pack, make a meme with more pa
   await page.getByTestId("panel-text").nth(0).fill("small brain");
   await expect.poll(() => stagePixels(page)).not.toBe(before);
   await page.getByTestId("panel-text").nth(1).fill("big brain");
-  const name = `${username} brains`;
-  await page.getByTestId("template-name").fill(name);
+  await expect(page.getByTestId("template-save")).toBeEnabled();
   await page.getByTestId("template-save").click();
   await page.getByTestId("template-confirm").click();
   await page.waitForURL(/\/create\?template=/);
@@ -99,6 +123,18 @@ test("multi-panel: build a template from an image pack, make a meme with more pa
   await expect(page.getByTestId("pack-item-remove")).toHaveCount(2);
   for (const remove of await page.getByTestId("pack-item-remove").all()) await expect(remove).toBeDisabled();
   await page.getByTestId("remove-panel").nth(1).click();
+  await page.getByTestId("remove-panel").click();
+  await expect(page.getByTestId("panel-empty")).toBeVisible();
+  await expect(page.getByTestId("panel-item")).toHaveCount(0);
+  await expect(page.getByTestId("template-update")).toBeDisabled();
+  await expect(page.getByTestId("pack-item")).toHaveCount(2);
+  for (const remove of await page.getByTestId("pack-item-remove").all()) await expect(remove).toBeDisabled();
+  const unchanged = await apiGet<Template>(request, `/api/templates/${templateId}`, user);
+  expect(unchanged.panels).toEqual(template.panels);
+  await page.getByTestId("add-panel").click();
+  await expect(page.getByTestId("stage-canvas")).toHaveAttribute("data-ready", "true");
+  await page.getByTestId("panel-text").fill("small brain");
+  await expect(page.getByTestId("template-update")).toBeEnabled();
   await page.getByTestId("layout-horizontal").click();
   await page.getByTestId("template-update").click();
   await expect(page.getByTestId("template-status")).toHaveAttribute("data-dirty", "false");

@@ -1,8 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { decodeMedia, ensureLayerFonts, ensureLayerImages, exportMeme, exportPanels, loadAssetImages, panelSetGrid } from "@memegen/render";
 import { extensionForMime, MAX_TAGS, MEME_TITLE_MAX_LENGTH, panelExportSize, TEXT_MAX_LENGTH, type Asset, type Template, type UploadLimits } from "@memegen/shared";
-import { Button, Icon, Inline, Panel, Spinner, Stack, Text, TextArea, TextField } from "@memegen/ui";
+import { Button, Icon, Inline, Panel, SegmentedControl, Spinner, Stack, Text, TextArea, TextField } from "@memegen/ui";
 import { assetUrl, countTemplates, createTemplate, fetchAssetBlob, getLimits, listFonts, listTemplates, uploadAsset } from "../api.ts";
 import { useAiSettings } from "../aiSettings.ts";
 import { useUser } from "../auth.tsx";
@@ -21,7 +21,7 @@ import { useTemplateSearchPlaceholder } from "./templates.tsx";
 /** Template search results shown under the Creator's search field. */
 const PICKER_LIMIT = 6;
 
-/** Compact directions example for optional AI assistance. */
+/** Current captions are not new AI directions. */
 function startingText(current: CreatorDraft): string {
   return draftTarget(current).boxes.map((box) => `${box.label}: ${box.text.replace(/\s*\n\s*/g, " ")}`).join("\n");
 }
@@ -47,8 +47,7 @@ export function AiCreator() {
   const [draft, setDraft] = useState<CreatorDraft | null>(null);
   const [description, setDescription] = useState("");
   const [title, setTitle] = useState("");
-  const [showAi, setShowAi] = useState(false);
-  const aiId = useId();
+  const [mode, setMode] = useState<"quick" | "ai">("quick");
   const [step, setStep] = useState("");
   const [action, setAction] = useState<Action | null>(null);
   const q = useDebounced(search.trim(), 300);
@@ -236,51 +235,60 @@ export function AiCreator() {
               </div>
             )}
           </div>
-          {boxes.map((box) => (
-            <TextArea
-              key={box.id}
-              label={box.label}
-              rows={2}
-              maxLength={TEXT_MAX_LENGTH}
-              value={box.text}
-              disabled={create.busy}
-              onChange={(event) => editCaption(box.id, event.target.value)}
-              data-testid="creator-caption"
-              data-box-id={box.id}
-            />
-          ))}
-          {current && boxes.length === 0 && <Text tone="muted">This template has no captions. Add text in the full editor.</Text>}
-          <Button
-            variant="quiet"
-            icon={<Icon name="sparkle" />}
-            aria-expanded={showAi}
-            aria-controls={aiId}
-            onClick={() => setShowAi(!showAi)}
-            data-testid="creator-ai-toggle"
-          >
-            AI assistance
-          </Button>
-          {showAi && (
-            <Stack id={aiId}>
+          <SegmentedControl<"quick" | "ai" | "editor">
+            aria-label="Creator mode"
+            value={mode}
+            onChange={(next) => next === "editor" ? run("editor") : setMode(next)}
+            options={[
+              { value: "quick", label: "Quick", testId: "creator-tab-quick", disabled: create.busy },
+              { value: "ai", label: "AI", testId: "creator-tab-ai", disabled: create.busy },
+              { value: "editor", label: label("editor", "Full editor"), testId: "ai-full-editor", disabled: !current || create.busy },
+            ]}
+            data-testid="creator-tabs"
+          />
+          {mode === "quick" ? (
+            <Stack data-testid="creator-quick-panel">
+              {boxes.map((box) => (
+                <TextArea
+                  key={box.id}
+                  label={box.label}
+                  rows={2}
+                  maxLength={TEXT_MAX_LENGTH}
+                  value={box.text}
+                  disabled={create.busy}
+                  onChange={(event) => editCaption(box.id, event.target.value)}
+                  data-testid="creator-caption"
+                  data-box-id={box.id}
+                />
+              ))}
+              {current && boxes.length === 0 && <Text tone="muted">This template has no captions. Add text in the full editor.</Text>}
+            </Stack>
+          ) : (
+            <Stack data-testid="creator-ai-panel">
               {agent ? (
                 <>
                   <TextArea
-                    label="Describe changes"
+                    label="What should AI create or change?"
                     rows={3}
                     maxLength={TEXT_MAX_LENGTH}
                     value={description}
-                    placeholder={initial}
+                    placeholder="Write a meme about Monday mornings and change the background to an office on Mars."
                     disabled={create.busy}
                     onChange={(event) => setDescription(event.target.value)}
                     data-testid="ai-describe"
                   />
+                  <Text size="sm" tone="muted">
+                    {current?.kind === "panels"
+                      ? "Describe the captions for each panel in one prompt. Panel images and layout stay unchanged."
+                      : "Use one prompt to write or revise captions and change the background image. Image changes require an Image Generator in API Keys."}
+                  </Text>
                   <Button icon={<Icon name="sparkle" />} disabled={!canUpdate || create.busy} onClick={() => run("update")} data-testid="ai-update">
                     {label("update", "Apply AI changes")}
                   </Button>
                 </>
               ) : (
                 <Text tone="muted" data-testid="ai-no-agent">
-                  Captions and downloads need no API key. <Link to={`/u/${encodeURIComponent(user.username)}?tab=ai`} data-testid="creator-ai-settings">Configure AI assistance</Link> to describe changes instead.
+                  <Link to={`/u/${encodeURIComponent(user.username)}?tab=ai`} data-testid="creator-ai-settings">Configure AI providers</Link> to write captions and edit images with one prompt. Quick mode and downloads need no API key.
                 </Text>
               )}
             </Stack>
@@ -298,9 +306,6 @@ export function AiCreator() {
             <Inline>
               <Button icon={<Icon name="down" />} disabled={!current || create.busy} onClick={() => run("download")} data-testid="creator-download">
                 {label("download", "Download")}
-              </Button>
-              <Button disabled={!current || create.busy} onClick={() => run("editor")} data-testid="ai-full-editor">
-                {label("editor", "Full editor")}
               </Button>
               {create.busy && (
                 <Button variant="quiet" onClick={create.cancel} data-testid="ai-cancel">

@@ -62,6 +62,7 @@ for (const direction of ["horizontal", "vertical"] as const) {
     await page.goto("/create");
     await signIn(page, username);
     const user = await apiUser(request, username);
+    await page.getByTestId("add-panels").click();
     await page.getByTestId("new-panel-template").click();
     const file = await sheetFile(page, direction, gap);
     const uploads: string[] = [];

@@ -10,7 +10,7 @@ import { SheetCropper } from "./SheetCropper.tsx";
 export interface PackPanelProps {
   pack: Asset[];
   limits: UploadLimits;
-  /** Images that can't be removed: already saved in the template's pack, or shown by a panel. */
+  /** Pack images that must remain available to existing saved content. */
   locked: (asset: Asset) => string | null;
   onAdded: (assets: Asset[]) => Promise<void>;
   onRemove: (asset: Asset) => void;

@@ -27,7 +27,7 @@ export function newTextLayer(partial: Partial<Omit<TextLayer, "type">> = {}): Te
 }
 
 /** The top section's text: theme-aware plain Arial, left-aligned in a black band above the media. */
-export function newTopSectionLayer(mediaWidth: number): TextLayer {
+export function newTopSectionLayer(): TextLayer {
   return newTextLayer({
     name: "Top section",
     text: "Top section text",
@@ -43,9 +43,8 @@ export function newTopSectionLayer(mediaWidth: number): TextLayer {
     textStyle: "none",
     maxWidth: 0.92,
     maxHeight: 1,
-    // Store the eight-native-pixel nudge as fractions so preview and export share placement.
-    x: 0.5 - 8 / mediaWidth,
-    y: 0.5 - 8 / (2 * Math.round(TOP_SECTION_HEIGHT_DEFAULT * mediaWidth / 2)),
+    x: 0.5,
+    y: 0.5,
   });
 }
 

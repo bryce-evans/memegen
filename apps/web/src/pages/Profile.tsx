@@ -74,6 +74,7 @@ export function Profile() {
           <Inline role="navigation" aria-label="Admin pages" data-testid="profile-admin-links">
             {DEV_MODE && <LinkButton as={Link} to="/docs" data-testid="nav-docs">Docs</LinkButton>}
             <LinkButton as={Link} to="/analytics" data-testid="nav-analytics">Analytics</LinkButton>
+            <LinkButton as={Link} to="/status" data-testid="nav-status">Status</LinkButton>
           </Inline>
           <Analytics />
         </Stack>

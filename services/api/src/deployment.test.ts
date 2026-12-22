@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
-import type { DeploymentStats } from "@memegen/shared";
+import type { DeploymentStats, DeploymentStatus } from "@memegen/shared";
 import { HeaderAuthProvider, type Sql } from "@memegen/server-kit";
 import { freshTestDb } from "@memegen/server-kit/testing";
 import { createApiApp, type ApiApp } from "./app.ts";
+import { createFeedbackConnector } from "./feedback.ts";
+import { templateSearch } from "./search.ts";
 
 let sql: Sql;
 let api: ApiApp;
@@ -43,16 +45,60 @@ async function content(ownerId: string, createdAt: string) {
 
 test("deployment endpoints require the current admin role, not caller-supplied roles", async () => {
   const [ordinary] = await sql<{ id: string }[]>`insert into users (username) values ('ordinary') returning id`;
-  for (const path of ["/api/admin/analytics/summary"]) {
+  for (const path of ["/api/admin/status", "/api/admin/analytics/summary"]) {
     assert.equal((await api.request(path)).status, 401);
     assert.equal((await api.request(path, { headers: { "x-user-id": ordinary!.id, "x-is-admin": "true" } })).status, 403);
     await get(path);
   }
   await sql`update users set is_admin = false where id = ${adminId}`;
-  for (const path of ["/api/admin/analytics/summary"]) {
+  for (const path of ["/api/admin/status", "/api/admin/analytics/summary"]) {
     const response = await api.request(path, { headers: { "x-user-id": adminId } });
     assert.equal(response.status, 403);
     assert.equal(response.headers.get("cache-control"), "no-store");
+  }
+});
+
+test("status distinguishes required delivery from optional search and BYOK-only AI without leaking configuration", async () => {
+  const destination = "https://private.example.test/feedback-destination";
+  const token = "private-webhook-token";
+  const searchUrl = "https://private-search.example.test/internal";
+  const providerName = "private-auth-provider-name";
+  const originalStorage = process.env.STORAGE_PROVIDER;
+  const originalSearch = process.env.SEARCH_ENABLED;
+  try {
+    for (const configured of [false, true]) {
+      // Deliberately oppose the environment flag: status must reflect the injected connector.
+      process.env.SEARCH_ENABLED = String(!configured);
+      process.env.STORAGE_PROVIDER = configured ? "s3" : "local";
+      const baseAuth = new HeaderAuthProvider(sql);
+      const app = createApiApp(sql, {
+        name: providerName, mode: baseAuth.mode, resolve: (c) => baseAuth.resolve(c),
+      }, undefined, configured ? templateSearch(searchUrl) : null, createFeedbackConnector(configured
+        ? { provider: "webhook", url: destination, token }
+        : { provider: "disabled" }));
+      const status = await get<DeploymentStatus>("/api/admin/status", app);
+      assert.deepEqual(status, {
+        mode: "dev", authentication: "dev", storage: configured ? "s3" : "local",
+        connections: [
+          { id: "feedback", configured, required: true },
+          { id: "flags", configured, required: true },
+          { id: "search", configured, required: false },
+          { id: "aiAgent", configured: false, required: false },
+          { id: "aiImage", configured: false, required: false },
+        ],
+      });
+      for (const secret of [destination, token, searchUrl, providerName]) {
+        assert.equal(JSON.stringify(status).includes(secret), false);
+      }
+    }
+    process.env.STORAGE_PROVIDER = "https://private-storage.example.test/secret";
+    const app = createApiApp(sql, new HeaderAuthProvider(sql));
+    const status = await get<DeploymentStatus>("/api/admin/status", app);
+    assert.equal(status.storage, "unknown");
+    assert.equal(JSON.stringify(status).includes(process.env.STORAGE_PROVIDER), false);
+  } finally {
+    if (originalStorage === undefined) delete process.env.STORAGE_PROVIDER; else process.env.STORAGE_PROVIDER = originalStorage;
+    if (originalSearch === undefined) delete process.env.SEARCH_ENABLED; else process.env.SEARCH_ENABLED = originalSearch;
   }
 });
 

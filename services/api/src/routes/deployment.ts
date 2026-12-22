@@ -1,6 +1,8 @@
-import type { DeploymentStats } from "@memegen/shared";
-import type { Sql } from "@memegen/server-kit";
+import type { DeploymentStats, DeploymentStatus } from "@memegen/shared";
+import type { AuthProvider, Sql } from "@memegen/server-kit";
 import { requireAdmin, type ApiApp } from "../access.ts";
+import type { FeedbackConnector } from "../feedback.ts";
+import type { TemplateSearch } from "../search.ts";
 
 interface StatsRow {
   as_of: Date;
@@ -8,7 +10,30 @@ interface StatsRow {
   periods: DeploymentStats["periods"];
 }
 
-export function register(app: ApiApp, sql: Sql): void {
+export function register(
+  app: ApiApp, sql: Sql, auth: AuthProvider, search: TemplateSearch | null, feedback: FeedbackConnector,
+): void {
+  // Capture only allowlisted labels, never provider names, destinations, or credentials.
+  const storage = process.env.STORAGE_PROVIDER || "local";
+  const status: DeploymentStatus = {
+    mode: process.env.MODE === "dev" ? "dev" : "prod",
+    authentication: auth.mode,
+    storage: storage === "local" || storage === "s3" ? storage : "unknown",
+    connections: [
+      { id: "feedback", configured: feedback.enabled, required: true },
+      { id: "flags", configured: feedback.enabled, required: true },
+      { id: "search", configured: search !== null, required: false },
+      // The proxy supports BYOK; it does not supply default agents or server credentials.
+      { id: "aiAgent", configured: false, required: false },
+      { id: "aiImage", configured: false, required: false },
+    ],
+  };
+  app.get("/api/admin/status", (c) => {
+    c.header("Cache-Control", "no-store");
+    requireAdmin(c);
+    return c.json(status);
+  });
+
   app.get("/api/admin/analytics/summary", async (c) => {
     c.header("Cache-Control", "no-store");
     requireAdmin(c);

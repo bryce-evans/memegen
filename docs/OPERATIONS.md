@@ -21,11 +21,12 @@ psql "$DATABASE_URL" -c "UPDATE users SET is_admin = true WHERE lower(username) 
 
 Sign-in never grants admin privileges; only the explicit development sample seed provisions `bae`. Reload or refocus the app to refresh the panel. To revoke access, run the same update with `is_admin = false`; server authorization checks apply immediately. Re-running the sample seed re-grants `bae` its local admin role.
 
-Admins can open **Docs** (dev-only) and **Analytics** (`/analytics`) at the top of **Profile → Admin**, above the daily analytics plots, on desktop and narrow screens.
+Admins can open **Docs** (dev-only), **Analytics** (`/analytics`), and **Status** (`/status`) at the top of **Profile → Admin**, above the daily analytics plots, on desktop and narrow screens. These links are not in the sidebar or Gallery menu.
 
+- **Status** shows deployment mode, authentication, storage, and connection availability without exposing secrets or destinations. Missing feedback and flag/report delivery appear in red; both use the same configured feedback connector. Search and deployment-provided AI defaults are optional. AI currently uses each user's own keys, so shared agent/image-generator defaults appear as not configured.
 - **Analytics** computes today, the last 7 days, the last 30 days, and all-time users, unique sign-ins, posts, and templates each time the page loads. No scheduled aggregation job is needed; reload to fetch current counts. Windows use UTC and include today. Finite-window users are newly created retained accounts; all-time users are current retained accounts. Unique sign-ins deduplicate users across the whole window, with history available only since tracking began.
 
-Deployment analytics is read-only and admin-only.
+These pages are read-only and admin-only. A configured connection is not a health check or proof of delivery: continue to verify feedback/report receipt with the destination during deployment setup. Production still rejects an unset feedback connector.
 
 Analytics excludes `@memegen` from user counts and excludes its built-in templates (including variations) from template counts. Posted memes include public and unlisted posts; drafts are separate. Content metrics reflect retained records, so deleting content reduces the counts; storage includes retained assets even after their posts are removed.
 

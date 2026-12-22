@@ -38,7 +38,7 @@ export function createApiApp(
   feedback.register(app, sql, feedbackConnector);
   admin.register(app, sql);
   analytics.register(app, sql);
-  deployment.register(app, sql);
+  deployment.register(app, sql, auth, search, feedbackConnector);
 
   app.get("/health", (c) => c.json({ ok: true }));
   return app;

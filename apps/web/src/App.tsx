@@ -34,6 +34,7 @@ import { MemeDetail } from "./pages/MemeDetail.tsx";
 import { Profile } from "./pages/Profile.tsx";
 import { SignIn } from "./pages/SignIn.tsx";
 import { AnalyticsPage } from "./pages/Analytics.tsx";
+import { Status } from "./pages/Status.tsx";
 import { TagPage } from "./pages/TagPage.tsx";
 import { useAction } from "./useAction.ts";
 import { FeedbackWidget } from "./components/FeedbackWidget.tsx";
@@ -241,6 +242,7 @@ function Root() {
         <Route path="/create" element={<Editor />} />
         <Route path="/t/:slug" element={<TagPage />} />
         <Route path="/search" element={<Search />} />
+        <Route path="/status" element={<Status />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
         <Route path="*" element={<EmptyState icon={<Icon name="search" />} title="Page not found." />} />
       </Routes>

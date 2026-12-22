@@ -36,6 +36,30 @@
   height: 5rem;
   overflow: visible;
 }
+.ui-line-chart-inspection {
+  position: relative;
+  display: block;
+}
+.ui-line-chart-inspection:focus-visible {
+  outline: 2px solid var(--ui-color-focus-ring);
+  outline-offset: 2px;
+}
+.ui-line-chart-tooltip {
+  display: grid;
+  gap: var(--ui-space-1);
+  font-variant-numeric: tabular-nums;
+}
+.ui-line-chart-cursor {
+  display: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed var(--ui-color-text-muted);
+  pointer-events: none;
+}
+.ui-line-chart-inspection:is(:hover, :focus-within) .ui-line-chart-cursor {
+  display: block;
+}
 .ui-line-chart-grid {
   fill: none;
   stroke: var(--ui-color-border);

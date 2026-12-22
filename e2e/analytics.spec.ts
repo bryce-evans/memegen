@@ -43,6 +43,56 @@ test("admin analytics reports retained content and switches UTC ranges", async (
   const analytics = await apiGet<AdminAnalytics>(request, "/api/admin/analytics?days=30", admin);
   expect(historicalDate < analytics.loginTrackingStartedAt.slice(0, 10)).toBe(true);
   await expect(chart.locator(`[data-series="uniqueLogins"] [data-date="${historicalDate}"]`)).toHaveCount(0);
+  const historicalIndex = analytics.daily.findIndex((day) => day.date === historicalDate);
+  for (const [key, value] of [["posts", "Posts: 2"], ["templates", "Templates: 2"], ["newUsers", "New users: 1"],
+    ["comments", "Comments: 1"], ["uniqueLogins", "Unique sign-ins: Not tracked"]]) {
+    const plot = chart.getByTestId(`line-chart-inspect-${key}`);
+    const width = (await plot.boundingBox())!.width;
+    await plot.hover({ position: { x: width * historicalIndex / (analytics.daily.length - 1), y: 20 } });
+    const tooltip = chart.getByTestId(`line-chart-hover-${key}`);
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toContainText(historicalDate);
+    await expect(tooltip).toContainText(value!);
+  }
+  const postsPlot = chart.getByTestId("line-chart-inspect-posts");
+  const postsTooltip = chart.getByTestId("line-chart-hover-posts");
+  for (const position of [{ x: 30, y: 20 }, { x: 230, y: 50 }]) {
+    await postsPlot.hover({ position });
+    const plotBounds = (await postsPlot.boundingBox())!;
+    const tipBounds = (await postsTooltip.boundingBox())!;
+    const pointer = { x: plotBounds.x + position.x, y: plotBounds.y + position.y };
+    expect(tipBounds.x - pointer.x).toBeGreaterThan(0);
+    expect(tipBounds.x - pointer.x).toBeLessThan(40);
+    const verticalGap = tipBounds.y > pointer.y ? tipBounds.y - pointer.y : pointer.y - tipBounds.y - tipBounds.height;
+    expect(verticalGap).toBeGreaterThan(0);
+    expect(verticalGap).toBeLessThan(40);
+  }
+  const plotWidth = (await postsPlot.boundingBox())!.width;
+  await postsPlot.hover({ position: { x: plotWidth - 1, y: 20 } });
+  const edgePlot = (await postsPlot.boundingBox())!;
+  const edgeTip = (await postsTooltip.boundingBox())!;
+  expect(edgeTip.x + edgeTip.width).toBeLessThan(edgePlot.x + edgePlot.width);
+  expect(edgeTip.x).toBeGreaterThanOrEqual(0);
+  await page.getByTestId("analytics-date-range").hover();
+  await expect(chart.getByTestId("line-chart-hover-uniqueLogins")).toBeHidden();
+  const loginPlot = chart.getByTestId("line-chart-inspect-uniqueLogins");
+  await loginPlot.focus();
+  await loginPlot.press("Home");
+  const loginTooltip = chart.getByTestId("line-chart-hover-uniqueLogins");
+  await expect(loginTooltip).toBeVisible();
+  await expect(loginTooltip).toContainText(analytics.from);
+  const keyboardPlot = (await loginPlot.boundingBox())!;
+  const keyboardTip = (await loginTooltip.boundingBox())!;
+  expect(Math.abs(keyboardTip.x + keyboardTip.width / 2 - keyboardPlot.x - keyboardPlot.width / 2)).toBeLessThan(5);
+  await loginPlot.press("ArrowLeft");
+  await expect(loginTooltip).toContainText(analytics.from);
+  await loginPlot.press("End");
+  await expect(loginTooltip).toContainText(analytics.to);
+  await expect(loginTooltip).toContainText(`Unique sign-ins: ${analytics.daily.at(-1)!.uniqueLogins.toLocaleString()}`);
+  await loginPlot.press("ArrowRight");
+  await expect(loginTooltip).toContainText(analytics.to);
+  await loginPlot.press("ArrowLeft");
+  await expect(loginTooltip).toContainText(analytics.daily.at(-2)!.date);
   await chart.getByTestId("line-chart-values").click();
   const historicalDetails = chart.locator(`.ui-line-chart-data > [data-date="${historicalDate}"]`);
   await expect(historicalDetails.locator('[data-series="uniqueLogins"]')).toHaveText("Not tracked");
@@ -186,6 +236,18 @@ test("zero activity remains plotted across a UTC year boundary with readable sto
     expect(geometry.width).toBeGreaterThan(0);
     expect(geometry.height).toBe(0);
   }
+  const zeroPlot = chart.getByTestId("line-chart-inspect-posts");
+  await zeroPlot.hover({ position: { x: 1, y: 20 } });
+  const zeroTooltip = chart.getByTestId("line-chart-hover-posts");
+  await expect(zeroTooltip).toBeVisible();
+  await expect(zeroTooltip).toContainText("2026-12-26");
+  await expect(zeroTooltip).toContainText("Posts: 0");
+  await zeroPlot.focus();
+  await zeroPlot.press("End");
+  await expect(zeroTooltip).toContainText("2027-01-01");
+  await zeroPlot.press("Tab");
+  await page.getByTestId("analytics-date-range").hover();
+  await expect(zeroTooltip).toBeHidden();
   await chart.getByTestId("line-chart-values").click();
   const details = chart.locator('.ui-line-chart-data > [data-date="2027-01-01"]');
   await expect(details.locator("dd")).toHaveText(["0", "0", "0", "0", "0"]);

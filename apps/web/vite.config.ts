@@ -1,5 +1,7 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+import type { Connect } from 'vite'
+import { isDocsPath } from '../../scripts/web-routes.ts'
 import { DEFAULT_INTRO, INTROS } from './src/intros.ts'
 
 // The services' URLs default to their ports on this host; set API_URL/STORAGE_URL only for split hosts.
@@ -11,8 +13,23 @@ const appMode = process.env.MODE === 'dev' ? 'dev' : 'prod'
 const intro = process.env.INTRO || DEFAULT_INTRO
 if (!(INTROS as readonly string[]).includes(intro)) throw new Error(`INTRO must be one of ${INTROS.join(', ')} (got '${intro}')`)
 
+const docsBoundary: Connect.NextHandleFunction = (req, res, next) => {
+  if (appMode === 'prod' && isDocsPath(req.url ?? '/')) {
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }).end('not found')
+    return
+  }
+  next()
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'development-docs-boundary',
+      configureServer(server) { server.middlewares.use(docsBoundary) },
+      configurePreviewServer(server) { server.middlewares.use(docsBoundary) },
+    },
+  ],
   define: { __MEMEGEN_MODE__: JSON.stringify(appMode), __MEMEGEN_INTRO__: JSON.stringify(intro) },
   // Deps of linked workspace packages are found late; pre-bundle them so Vite doesn't
   // re-optimize and reload the page the first time the editor opens.

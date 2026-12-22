@@ -118,13 +118,16 @@ API authoring commands own the transaction for a complete create/update/post, in
 - `GET /api/admin/analytics?days=7|30|90` defaults to 30 inclusive UTC calendar days and returns ascending, zero-filled daily buckets plus site-wide totals in one database snapshot. It requires the current server-resolved admin role and sets `Cache-Control: no-store`; no `negativeHScore` or account secrets are returned.
 - Posts use `posted_at`, include public and unlisted posts, and exclude drafts. Templates use creation time and include variations/unlisted templates but exclude every template owned by the reserved `memegen` account. New-user/user totals exclude that account too. Comments exclude soft-deleted rows; storage totals sum all retained asset bytes, including assets left after content deletion.
 - Content metrics describe records still retained, not lifetime creation events; deletions reduce both totals and the corresponding historical content buckets. Sign-in history cannot be reconstructed before tracking began: plots leave gaps for untracked dates, accessible details show “Not tracked”, and the first tracking day and today may be partial.
-- An admin sees Admin immediately after API Keys on their own full-width profile (`?tab=admin`), with an Analytics link above the statistics: 7/30/90-day controls, totals with human-readable storage units, and responsive daily line plots with accessible per-date details. Plots use a shared count scale across five series and preserve untracked sign-in gaps. Other profiles/nonadmins do not render it or request analytics; server authorization independently protects the endpoint. Admin is not a sidebar or account-menu entry, and the old `?tab=analytics` selection falls back to Profile.
+- An admin sees Admin immediately after API Keys on their own full-width profile (`?tab=admin`), with Docs (dev-only) and Analytics links above the statistics: 7/30/90-day controls, totals with human-readable storage units, and responsive daily line plots with accessible per-date details. Plots use a shared count scale across five series and preserve untracked sign-in gaps. Other profiles/nonadmins do not render it or request analytics; server authorization independently protects the endpoint. Admin is not a sidebar or account-menu entry, and the old `?tab=analytics` selection falls back to Profile.
 
 ### Deployment analytics
 
 - The admin-only `/analytics` page is linked at the top of Profile → Admin on desktop and narrow screens, not in the sidebar or Gallery menu. Nonadmins receive an access-required view without requesting deployment data. The existing profile Admin analytics remains below the link.
 - `GET /api/admin/analytics/summary` computes today, the last 7 days, the last 30 days, and all-time aggregates on each page load in one database snapshot, with a database-clock `asOf` cutoff and UTC date bounds; no scheduled job, cached response, or stored rollup is used. All finite windows include today; future records are excluded. Users count retained accounts created in the window, posts use publication time and exclude drafts, and templates use creation time with the same built-in exclusions and visibility conventions as admin analytics.
 - Unique sign-ins deduplicate user IDs across each entire window, not by summing daily uniques. Tracking starts at migration 021; even all-time sign-in counts cannot reconstruct earlier history. Content/account deletions reduce their retained counts, while login history survives account deletion. The deployment analytics API requires the current server-resolved admin role, returns aggregates only, and sets `Cache-Control: no-store`.
+
+- `/docs` is a dev-only, publicly readable setup/configuration guide, including before sign-in. Admins can open it from Profile → Admin or the setting labels on Status. It contains static instructions, never live environment values; anchored settings sections scroll into view after lazy loading. The production build omits the page and its content/styles, and both Vite and the built web server return 404 for direct documentation requests outside dev mode.
+- On `/docs`, both signed-in and signed-out readers get a documentation shell: “The Docs” replaces header search and aligns with the documentation text's left edge, an SVG left-arrow Home link replaces Create, and the sidebar contains section links instead of application navigation or trending tags. Narrow screens put the title below the brand/account row and keep Home beside a Contents dropdown. Section links preserve the route/query and mark the selected hash; Home restores the normal app or sign-in shell.
 
 ### AI is a stateless proxy
 
@@ -203,6 +206,13 @@ erDiagram
 ## Interfaces
 
 All JSON unless noted. Errors: `{ error: string, details?: string[] }`. Shapes are the types in `packages/shared`.
+
+### web (`:5173` in dev; built server defaults to `:8080`)
+
+| route | purpose |
+|---|---|
+| `GET /docs` | Dev-only HTML/SPA setup and configuration guide; readable before sign-in. Settings anchors: `#mode`, `#authentication`, `#storage`, `#feedback`, `#flags`, `#search`, `#aiAgent`, `#aiImage`. Unavailable outside `MODE=dev` (HTTP 404, no client route/navigation or documentation bundle). |
+
 
 ### storage (`:4001`, web proxy `/storage`)
 

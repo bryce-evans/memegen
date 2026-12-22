@@ -7,9 +7,10 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
-import { extname, join, normalize } from "node:path";
+import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "@memegen/server-kit";
+import { isDocsPath } from "./web-routes.ts";
 
 const DIST = fileURLToPath(new URL("../apps/web/dist/", import.meta.url));
 const PORT = Number(process.env.WEB_PORT ?? 8080);
@@ -50,10 +51,10 @@ function proxy(req: IncomingMessage, res: ServerResponse, target: URL, path: str
   req.pipe(upstream);
 }
 
-async function serveStatic(res: ServerResponse, urlPath: string): Promise<void> {
+async function serveStatic(res: ServerResponse, urlPath: string, dist: string): Promise<void> {
   const rel = normalize(decodeURIComponent(urlPath)).replace(/^([/\\])+/, "");
-  let file = join(DIST, rel);
-  if (!file.startsWith(DIST)) {
+  let file = join(dist, rel);
+  if (!file.startsWith(dist)) {
     res.writeHead(400).end();
     return;
   }
@@ -64,7 +65,7 @@ async function serveStatic(res: ServerResponse, urlPath: string): Promise<void> 
       res.writeHead(404).end("not found");
       return;
     }
-    file = join(DIST, "index.html"); // SPA route
+    file = join(dist, "index.html"); // SPA route
   }
   res.writeHead(200, {
     "content-type": TYPES[extname(file)] ?? "application/octet-stream",
@@ -74,19 +75,28 @@ async function serveStatic(res: ServerResponse, urlPath: string): Promise<void> 
   createReadStream(file).pipe(res);
 }
 
-const server = createServer((req, res) => {
-  const url = req.url ?? "/";
-  if (url === "/api" || url.startsWith("/api/")) return proxy(req, res, API_URL, url);
-  if (url === "/storage" || url.startsWith("/storage/")) return proxy(req, res, STORAGE_URL, url.slice("/storage".length) || "/");
-  if (req.method !== "GET" && req.method !== "HEAD") {
-    res.writeHead(405).end();
-    return;
-  }
-  void serveStatic(res, new URL(url, "http://x").pathname);
-});
-
-if (!(await stat(join(DIST, "index.html")).catch(() => null))) {
-  console.error(`missing ${DIST}index.html; build first (bun run build)`);
-  process.exit(1);
+/** A separate static root also supports isolated HTTP tests without replacing a real build. */
+export function createWebServer(dist = DIST) {
+  return createServer((req, res) => {
+    const url = req.url ?? "/";
+    if (process.env.MODE !== "dev" && isDocsPath(url)) {
+      res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }).end("not found");
+      return;
+    }
+    if (url === "/api" || url.startsWith("/api/")) return proxy(req, res, API_URL, url);
+    if (url === "/storage" || url.startsWith("/storage/")) return proxy(req, res, STORAGE_URL, url.slice("/storage".length) || "/");
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      res.writeHead(405).end();
+      return;
+    }
+    void serveStatic(res, new URL(url, "http://x").pathname, dist);
+  });
 }
-server.listen(PORT, () => console.log(`web listening on :${PORT} (api ${API_URL.origin}, storage ${STORAGE_URL.origin})`));
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (!(await stat(join(DIST, "index.html")).catch(() => null))) {
+    console.error(`missing ${DIST}index.html; build first (bun run build)`);
+    process.exit(1);
+  }
+  createWebServer().listen(PORT, () => console.log(`web listening on :${PORT} (api ${API_URL.origin}, storage ${STORAGE_URL.origin})`));
+}

@@ -1,0 +1,50 @@
+.docs-page {
+  width: 100%;
+  max-width: 72rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.docs-page .ui-panel {
+  min-width: 0;
+  scroll-margin-top: calc(var(--ui-header-height) + var(--ui-space-4));
+}
+.docs-header-title {
+  font-size: var(--ui-font-size-lg);
+  font-weight: var(--ui-font-weight-bold);
+  text-align: start;
+}
+.docs-home-icon {
+  transform: rotate(-90deg);
+}
+@media (min-width: 761px) {
+  .ui-app.docs-shell .ui-header {
+    grid-template-columns: var(--shell-columns);
+    padding-inline: max(var(--ui-shell-padding-start), calc((100% - var(--ui-content-max-width)) / 2 + var(--ui-shell-padding-start)));
+  }
+  .ui-app.docs-shell .ui-header-center {
+    width: auto;
+    margin-inline-start: var(--ui-main-padding-inline);
+  }
+}
+@media (max-width: 760px) {
+  .ui-app.docs-shell .ui-header {
+    padding-inline: var(--ui-space-5);
+  }
+  .ui-app.docs-shell .ui-header-center {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin-inline: var(--ui-main-padding-inline);
+  }
+  .ui-app.docs-shell .ui-header-account {
+    grid-column: 3;
+    grid-row: 1;
+  }
+}
+.docs-commands {
+  margin: 0;
+  padding: var(--ui-space-4);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-color-surface-sunken);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -26,9 +26,12 @@
 }
 
 @media (min-width: 761px) {
-  :root[data-skin] .ui-shell {
+  .ui-app {
     --post-center-width: calc(940px + 2 * var(--ui-main-padding-inline));
-    grid-template-columns: minmax(0, 1fr) minmax(0, min(var(--post-center-width), calc(100% - 360px - 2 * var(--ui-shell-gap)))) minmax(0, 1fr);
+    --shell-columns: minmax(0, 1fr) minmax(0, min(var(--post-center-width), calc(100% - 360px - 2 * var(--ui-shell-gap)))) minmax(0, 1fr);
+  }
+  :root[data-skin] .ui-shell {
+    grid-template-columns: var(--shell-columns);
     padding-inline: var(--ui-shell-padding-start);
   }
 
@@ -82,4 +85,3 @@
   padding-block: var(--ui-space-3);
   justify-self: start;
 }
-

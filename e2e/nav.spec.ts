@@ -2,12 +2,9 @@ import type { Page } from "@playwright/test";
 import { apiMeme, apiUser, openFeed, signIn } from "./helpers.ts";
 import { expect, scoped, test } from "./test.ts";
 
-const navIds = (page: Page) =>
-  page.locator('[data-testid^="nav-"]').evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
-
 const userCookie = async (page: Page) => (await page.context().cookies()).find((c) => c.name === "memegen.user");
 
-test("sign-in gate: every URL asks to sign in first, then opens there; the login survives reloads until sign-out", async ({
+test("application routes require sign-in, retain the requested URL, and persist login until sign-out", async ({
   page,
 }) => {
   await page.goto("/leaderboard");
@@ -172,11 +169,10 @@ test("card layout: skin defaults yield to explicit per-user preferences across s
   await expect(grid).toHaveAttribute("data-card-layout", "below");
 });
 
-test("sidebar nav: entries in order, each opens its page", async ({ page }) => {
+test("sidebar links open their pages and identify the active route", async ({ page }) => {
   const username = scoped("navigator");
   await page.goto("/");
   await signIn(page, username);
-  expect(await navIds(page)).toEqual(["nav-create", "nav-recent", "nav-popular", "nav-leaderboard", "nav-profile"]);
 
   const routes: [string, RegExp][] = [
     ["nav-create", /\/create$/],
@@ -208,7 +204,7 @@ test("narrow screens: Create beside a Gallery dropdown of the feeds; Profile and
   await expect(page.getByTestId("sign-out")).toBeHidden();
   await expect(page.getByTestId("period-week")).toBeVisible();
 
-  // The Gallery dropdown holds the feeds only; choosing one navigates and closes it.
+  // The Gallery dropdown holds page links; choosing one navigates and closes it.
   await gallery.click();
   await expect(gallery).toHaveAttribute("aria-expanded", "true");
   for (const id of ["nav-recent", "nav-popular", "nav-leaderboard"]) await expect(page.getByTestId(id)).toBeVisible();

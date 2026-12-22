@@ -13,6 +13,7 @@ import { useCardLayout, type CardLayout } from "../cardLayout.ts";
 import { useDarkModeSetting } from "../darkMode.ts";
 import { useAsync } from "../useAsync.ts";
 import { usePaged } from "../usePaged.ts";
+import { DEV_MODE } from "../mode.ts";
 
 /**
  * Two tab groups under the name: the account (Profile, owner settings/API keys, and admin), then the
@@ -71,6 +72,7 @@ export function Profile() {
       ) : tab === "admin" ? (
         <Stack>
           <Inline role="navigation" aria-label="Admin pages" data-testid="profile-admin-links">
+            {DEV_MODE && <LinkButton as={Link} to="/docs" data-testid="nav-docs">Docs</LinkButton>}
             <LinkButton as={Link} to="/analytics" data-testid="nav-analytics">Analytics</LinkButton>
           </Inline>
           <Analytics />

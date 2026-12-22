@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   AppShell,
@@ -13,6 +13,7 @@ import {
   Sidebar,
   SidebarSection,
   SkinProvider,
+  Spinner,
   Text,
   TextField,
   Wordmark,
@@ -31,8 +32,8 @@ import { Popular, Recent, Search } from "./pages/Gallery.tsx";
 import { Leaderboard } from "./pages/Leaderboard.tsx";
 import { MemeDetail } from "./pages/MemeDetail.tsx";
 import { Profile } from "./pages/Profile.tsx";
-import { AnalyticsPage } from "./pages/Analytics.tsx";
 import { SignIn } from "./pages/SignIn.tsx";
+import { AnalyticsPage } from "./pages/Analytics.tsx";
 import { TagPage } from "./pages/TagPage.tsx";
 import { useAction } from "./useAction.ts";
 import { FeedbackWidget } from "./components/FeedbackWidget.tsx";
@@ -40,6 +41,7 @@ import { FeedbackWidget } from "./components/FeedbackWidget.tsx";
 const BRAND = "memegen";
 /** Prod pins this skin (`?skin=` and stored choices ignored); dev lets the sign-in page's dev tools switch it. */
 const SKIN = "painted";
+const Docs = DEV_MODE ? lazy(() => import("./pages/Docs.tsx")) : null;
 
 /** The header search's placeholder: one picked at random when the page loads, kept until the next load. */
 const SEARCH_PLACEHOLDERS = [
@@ -106,7 +108,7 @@ function ProfileNavItem() {
   );
 }
 
-function SiteHeader() {
+function SiteHeader({ center = <SiteSearch /> }: { center?: ReactNode }) {
   const user = useUser();
   const { signOut } = useAuth();
   const narrow = useNarrowScreen();
@@ -118,7 +120,7 @@ function SiteHeader() {
           <Wordmark text={BRAND} />
         </Link>
       }
-      center={<SiteSearch />}
+      center={center}
       accountButtonProps={{ "data-testid": "account-button" }}
     >
       <Text as="span" size="sm">
@@ -199,22 +201,37 @@ function SideColumn() {
   );
 }
 
-/** Signed out, every URL shows the sign-in page; signing in renders the app at that same URL. */
+/** Setup documentation is public in dev; other URLs keep their existing sign-in gate. */
 function Root() {
   const { user, error, retry } = useAuth();
+  const { pathname } = useLocation();
   // The tab icon is the wordmark's first letter, drawn in the skin's wordmark style.
   useSkinFavicon(BRAND[0]!);
   useStoredDarkMode(user?.id ?? null);
   useBackHotkeys();
+  const authError = user && error !== null ? (
+    <>
+      <ErrorView error={error} testId="auth-refresh-error" />
+      <Button onClick={retry} data-testid="auth-refresh-retry">Retry authentication</Button>
+    </>
+  ) : null;
+  if (Docs && /^\/docs\/?$/i.test(pathname)) {
+    const title = <Text as="span" className="docs-header-title" data-testid="docs-header-title">The Docs</Text>;
+    const header = user ? <SiteHeader center={title} /> : (
+      <Header brand={<Link to="/"><Wordmark text={BRAND} /></Link>} center={title}>
+        <LinkButton as={Link} to="/" data-testid="docs-sign-in">Sign in</LinkButton>
+      </Header>
+    );
+    return (
+      <Suspense fallback={<Spinner label="Loading documentation…" />}>
+        <Docs header={header}>{authError}</Docs>
+      </Suspense>
+    );
+  }
   if (!user) return <SignIn brand={BRAND} />;
   return (
     <AppShell header={<SiteHeader />} sidebar={<SideColumn />}>
-      {error !== null && (
-        <>
-          <ErrorView error={error} testId="auth-refresh-error" />
-          <Button onClick={retry} data-testid="auth-refresh-retry">Retry authentication</Button>
-        </>
-      )}
+      {authError}
       <Routes>
         <Route path="/" element={<Popular />} />
         <Route path="/recent" element={<Recent />} />

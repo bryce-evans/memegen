@@ -94,6 +94,8 @@ Bun manages workspace dependencies; the project runner launches the Node.js serv
 
 The runner starts web (`5173`), API (`4000`), storage (`4001`), and optional search (`4002`). Keep the terminal running; press **Ctrl+C** to stop. For a subsequent session, start Postgres and run the same `dev` command—no reseed is needed.
 
+Open **http://localhost:5173/docs** for the in-app setup/configuration guide; it is readable before sign-in. Admins can also choose **Profile → Admin → Docs**, or follow setting labels on **Status** directly to the relevant section. This guide and its navigation are available only in dev mode; production returns 404 for `/docs`.
+
 ## Common setup problems
 
 | Symptom | Check |

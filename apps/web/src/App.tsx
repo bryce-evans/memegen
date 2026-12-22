@@ -4,7 +4,6 @@ import {
   AppShell,
   Button,
   Dropdown,
-  EmptyState,
   Header,
   Icon,
   LinkButton,
@@ -32,6 +31,7 @@ import { Popular, Recent, Search } from "./pages/Gallery.tsx";
 import { Leaderboard } from "./pages/Leaderboard.tsx";
 import { MemeDetail } from "./pages/MemeDetail.tsx";
 import { Profile } from "./pages/Profile.tsx";
+import { NotFound } from "./pages/NotFound.tsx";
 import { SignIn } from "./pages/SignIn.tsx";
 import { AnalyticsPage } from "./pages/Analytics.tsx";
 import { Status } from "./pages/Status.tsx";
@@ -244,7 +244,7 @@ function Root() {
         <Route path="/search" element={<Search />} />
         <Route path="/status" element={<Status />} />
         <Route path="/analytics" element={<AnalyticsPage />} />
-        <Route path="*" element={<EmptyState icon={<Icon name="search" />} title="Page not found." />} />
+        <Route path="*" element={<NotFound />} />
       </Routes>
     </AppShell>
   );

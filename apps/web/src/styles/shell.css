@@ -85,3 +85,15 @@
   padding-block: var(--ui-space-3);
   justify-self: start;
 }
+
+.not-found-page {
+  padding-block: var(--ui-space-7);
+  text-align: center;
+}
+
+.not-found-image {
+  display: block;
+  width: 100%;
+  max-width: 40rem;
+  height: auto;
+}

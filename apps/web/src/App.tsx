@@ -31,6 +31,7 @@ import { Popular, Recent, Search } from "./pages/Gallery.tsx";
 import { Leaderboard } from "./pages/Leaderboard.tsx";
 import { MemeDetail } from "./pages/MemeDetail.tsx";
 import { Profile } from "./pages/Profile.tsx";
+import { AnalyticsPage } from "./pages/Analytics.tsx";
 import { SignIn } from "./pages/SignIn.tsx";
 import { TagPage } from "./pages/TagPage.tsx";
 import { useAction } from "./useAction.ts";
@@ -223,6 +224,7 @@ function Root() {
         <Route path="/create" element={<Editor />} />
         <Route path="/t/:slug" element={<TagPage />} />
         <Route path="/search" element={<Search />} />
+        <Route path="/analytics" element={<AnalyticsPage />} />
         <Route path="*" element={<EmptyState icon={<Icon name="search" />} title="Page not found." />} />
       </Routes>
     </AppShell>

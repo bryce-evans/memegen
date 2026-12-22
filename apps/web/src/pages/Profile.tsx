@@ -1,6 +1,6 @@
-import { useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import type { Meme, Page, Template, UserProfile } from "@memegen/shared";
-import { EmptyState, Field, Icon, PageHeader, Panel, SegmentedControl, Spinner, Stat, StatGroup, Text, useSkin } from "@memegen/ui";
+import { EmptyState, Field, Icon, Inline, LinkButton, PageHeader, Panel, SegmentedControl, Spinner, Stack, Stat, StatGroup, Text, useSkin } from "@memegen/ui";
 import { getMyActivity, getMyFavorites, getUser, getUserMemes, getUserTemplates, type PageParams } from "../api.ts";
 import { useUser } from "../auth.tsx";
 import { AiAgentsPanel } from "../components/ai/Settings.tsx";
@@ -69,7 +69,12 @@ export function Profile() {
       ) : tab === "settings" ? (
         <ProfileSettings userId={user.id} />
       ) : tab === "admin" ? (
-        <Analytics />
+        <Stack>
+          <Inline role="navigation" aria-label="Admin pages" data-testid="profile-admin-links">
+            <LinkButton as={Link} to="/analytics" data-testid="nav-analytics">Analytics</LinkButton>
+          </Inline>
+          <Analytics />
+        </Stack>
       ) : tab === "templates" ? (
         <ProfileTemplates username={username} editable={isOwner} />
       ) : (

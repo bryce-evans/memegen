@@ -14,3 +14,4 @@ export * from "./search.ts";
 export * from "./feedback.ts";
 export * from "./moderation.ts";
 export * from "./analytics.ts";
+export * from "./deployment.ts";

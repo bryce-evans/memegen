@@ -1,0 +1,9 @@
+.deployment-page {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.deployment-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: var(--ui-space-3);
+}

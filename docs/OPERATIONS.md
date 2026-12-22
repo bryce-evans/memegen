@@ -21,6 +21,12 @@ psql "$DATABASE_URL" -c "UPDATE users SET is_admin = true WHERE lower(username) 
 
 Sign-in never grants admin privileges; only the explicit development sample seed provisions `bae`. Reload or refocus the app to refresh the panel. To revoke access, run the same update with `is_admin = false`; server authorization checks apply immediately. Re-running the sample seed re-grants `bae` its local admin role.
 
+Admins can open **Analytics** (`/analytics`) at the top of **Profile → Admin**, above the daily analytics plots, on desktop and narrow screens.
+
+- **Analytics** computes today, the last 7 days, the last 30 days, and all-time users, unique sign-ins, posts, and templates each time the page loads. No scheduled aggregation job is needed; reload to fetch current counts. Windows use UTC and include today. Finite-window users are newly created retained accounts; all-time users are current retained accounts. Unique sign-ins deduplicate users across the whole window, with history available only since tracking began.
+
+Deployment analytics is read-only and admin-only.
+
 Analytics excludes `@memegen` from user counts and excludes its built-in templates (including variations) from template counts. Posted memes include public and unlisted posts; drafts are separate. Content metrics reflect retained records, so deleting content reduces the counts; storage includes retained assets even after their posts are removed.
 
 Unique sign-ins count a user once per UTC day after a successful login, not on session restoration or page views. Migration 021 starts tracking; earlier dates are gaps in the plots and marked “Not tracked” in daily values, rather than invented history. The first tracked day and current day may be partial. Login date/user-ID records survive account deletion to preserve historical counts; Admin exposes aggregates, not individual login records.

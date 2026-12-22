@@ -14,6 +14,7 @@ import * as users from "./routes/users.ts";
 import * as feedback from "./routes/feedback.ts";
 import * as admin from "./routes/admin.ts";
 import * as analytics from "./routes/analytics.ts";
+import * as deployment from "./routes/deployment.ts";
 import { feedbackConnectorFromEnv, type FeedbackConnector } from "./feedback.ts";
 
 export type { ApiApp } from "./access.ts";
@@ -37,6 +38,7 @@ export function createApiApp(
   feedback.register(app, sql, feedbackConnector);
   admin.register(app, sql);
   analytics.register(app, sql);
+  deployment.register(app, sql);
 
   app.get("/health", (c) => c.json({ ok: true }));
   return app;

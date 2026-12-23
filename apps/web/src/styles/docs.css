@@ -72,6 +72,13 @@
   width: 100%;
   height: auto;
 }
+.docs-production-art {
+  display: block;
+  width: 100%;
+  max-width: 46rem;
+  height: auto;
+  align-self: center;
+}
 .docs-contents {
   min-height: 0;
   overflow-y: auto;

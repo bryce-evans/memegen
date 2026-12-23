@@ -82,6 +82,14 @@ test("documentation has its own desktop and mobile navigation and Home restores 
   await page.getByTestId("docs-link-authentication").click();
   await expect(page.getByTestId("docs-contents-menu")).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByTestId("docs-section-authentication")).toBeInViewport();
+  await page.getByTestId("docs-contents-menu").click();
+  await page.getByTestId("docs-link-legal").click();
+  await expect(page.getByTestId("docs-legal")).toBeInViewport();
+  await expect(page.getByTestId("docs-settings")).toHaveCount(0);
+  await page.getByTestId("docs-contents-menu").click();
+  await page.getByTestId("docs-link-legal-privacy").click();
+  await expect(page.getByTestId("docs-contents-menu")).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByTestId("docs-section-legal-privacy")).toBeInViewport();
 
   await page.getByTestId("account-button").click();
   await page.getByTestId("sign-out").click();
@@ -108,7 +116,7 @@ test("documentation tabs render only their section and unknown anchors fall back
   await expect(page.getByTestId("docs-library")).toBeVisible();
   await page.goBack();
   await expect(page.getByTestId("docs-setup")).toBeVisible();
-  const panels = ["overview", "interfaces", "library", "architecture", "requirements", "setup", "commands", "settings", "production", "section-feedback"];
+  const panels = ["overview", "interfaces", "library", "architecture", "requirements", "setup", "commands", "settings", "production", "section-feedback", "legal"];
   for (const selected of panels) {
     const id = selected === "section-feedback" ? "feedback" : selected;
     await page.getByTestId(`docs-link-${id}`).click();
@@ -164,6 +172,21 @@ test("documentation subsection links expand matching navigation and survive relo
   await page.getByTestId("docs-link-overview").click();
   await expect(page.getByTestId("docs-library")).toHaveCount(0);
   await expect(page.getByTestId("docs-subsections-library")).toHaveCount(0);
+  await page.goto("/docs?source=planning#legal-privacy");
+  await expect(page.getByTestId("docs-section-legal-privacy")).toBeInViewport();
+  await expect(page.getByTestId("docs-link-legal")).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("docs-link-legal-privacy")).toHaveAttribute("aria-current", "location");
+  await page.getByTestId("docs-link-legal-retention").click();
+  await expect(page).toHaveURL(/\/docs\?source=planning#legal-retention$/);
+  await expect(page.getByTestId("docs-section-legal-retention")).toBeInViewport();
+  await page.goBack();
+  await page.reload();
+  await expect(page.getByTestId("docs-section-legal-privacy")).toBeInViewport();
+  await page.getByTestId("docs-link-legal-rights").click();
+  await expect(page.getByTestId("docs-section-legal-rights")).toBeInViewport();
+  await page.getByTestId("docs-link-overview").click();
+  await expect(page.getByTestId("docs-legal")).toHaveCount(0);
+  await expect(page.getByTestId("docs-subsections-legal")).toHaveCount(0);
 });
 
 test("rating examples keep restricted media pixelated, including while loading and on failure", async ({ page }) => {

@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import allTheThings from "../assets/all-the-things.webp";
 import datBoi from "../assets/intro/dat-boi.png";
+import productionChecklist from "../assets/production-checklist.webp";
 import "../styles/docs.css";
 
 interface DocsSection {
@@ -59,7 +60,16 @@ const sections: readonly DocsSection[] = [
     ],
   },
   { id: "production", label: "Production Checklist" },
-  { id: "feedback", label: "Verify Feedback" },
+  { id: "feedback", label: "Verify Connectors" },
+  {
+    id: "legal",
+    label: "Legal and Privacy",
+    subsections: [
+      ["legal-rights", "Media Rights"],
+      ["legal-privacy", "Privacy Policy"],
+      ["legal-retention", "Retention and Requests"],
+    ],
+  },
 ];
 
 function DocsSidebar({ section, anchor }: { section: DocsSection; anchor: string }) {
@@ -137,7 +147,7 @@ function Commands({ children, highlight = false }: { children: string; highlight
 }
 
 function Setting({ name, children }: { name: string; children: ReactNode }) {
-  return <Text className="docs-setting"><strong>{name}</strong> — {children}</Text>;
+  return <Text className="docs-setting"><strong>{name}</strong>: {children}</Text>;
 }
 
 const exampleMedia = {
@@ -191,7 +201,7 @@ function RiskExample({ rating, title, children }: { rating: number; title: keyof
       {children}
       <CardTitle as="a" href={src} target="_blank" rel="noopener noreferrer" className="docs-risk-preview docs-risk-link" data-testid={`docs-risk-link-${rating}`}>
         {pixelated ? (
-          <canvas ref={canvasRef} className="docs-risk-pixelated" role="img" aria-label={`${title} — pixelated rating-5 preview`} hidden={status !== "ready"} data-testid="docs-risk-pixelated" data-ready={status === "ready"} />
+          <canvas ref={canvasRef} className="docs-risk-pixelated" role="img" aria-label={`${title}: pixelated rating-5 preview`} hidden={status !== "ready"} data-testid="docs-risk-pixelated" data-ready={status === "ready"} />
         ) : (
           <img src={src} alt={title} loading="lazy" referrerPolicy="no-referrer" hidden={status === "error"} onLoad={() => setStatus("ready")} onError={() => setStatus("error")} data-testid={`docs-risk-image-${rating}`} />
         )}
@@ -281,7 +291,7 @@ POST /api/post`}</Commands>
               <Text as="li"><strong>Risk rating and reasons:</strong> an editorial score from 1 to 5 plus descriptive tags explaining its content or context.</Text>
               <Text as="li"><strong>Layout and default captions:</strong> editable placeholder text and its placement, with applicable font, styling, and animation-timing settings. Panel packs provide crop regions, panel order, and captions, plus extra image choices where available.</Text>
             </Text>
-            <Text>The catalog total is not your installation’s template count: imports depend on enabled sources, risk cutoff, and media availability, while uploaded templates and variations can add more. Source links record provenance, not permission to redistribute media.</Text>
+            <Text>The catalog total is not your installation’s template count: imports depend on enabled sources, risk cutoff, and media availability, while uploaded templates and variations can add more.</Text>
           </Panel>
           <Panel variant="inset" id="library-ratings" className="docs-section" data-testid="docs-section-library-ratings">
             <PageHeader level={2} title="Risk Ratings" />
@@ -329,7 +339,7 @@ POST /api/post`}</Commands>
         <Stack gap="sm">
           <Text>The React app renders previews and exports in your browser. Integration generation uses the same renderer in sandboxed Chrome on the API host; Node never decodes or encodes frames.</Text>
           <Text><code>apps/web</code> uses <code>@memegen/ui</code> and <code>packages/render</code>. Shared contracts, layout, and limits live in <code>packages/shared</code>; configuration, authentication, Postgres, and migrations in <code>packages/server-kit</code>.</Text>
-          <Setting name="Web :5173">The development Vite server proxies /api to the API and /storage to storage. The built web server defaults to :8080 when WEB_PORT is unset.</Setting>
+          <Setting name="Web :5173">The development Vite server proxies /api to the API and /storage to storage. The built web server defaults to :8080 when <code>WEB_PORT</code> is unset.</Setting>
           <Setting name="API :4000">Users, templates, memes, votes, comments, tags, statistics, feedback, the stateless AI proxy, and bearer-authenticated template search/format/meme publication for integrations.</Setting>
           <Setting name="Storage :4001">Immutable media bytes, upload validation, and local/S3 providers. API and storage share PostgreSQL (normally :5432).</Setting>
           <Setting name="Search :4002 (optional)">CLIP/FAISS template search, reached only by the API over internal HTTP. It embeds template images; it never renders memes. Keep this port private.</Setting>
@@ -407,7 +417,7 @@ bunx playwright install chromium`}</Commands>
           <Commands highlight>{`./run.sh config/dev.env library serve`}</Commands>
           <Text>Open <code>http://127.0.0.1:8088/</code> to preview templates and filter ratings, tags, or layouts. Preview filters do not change your import cutoff. Press Ctrl+C to stop the preview, then import:</Text>
           <Commands highlight>{`./run.sh config/dev.env seed`}</Commands>
-          <Text><code>seed</code> imports allowed templates, downloads remaining manifest media, and creates any configured sample content. Re-running it preserves existing imports and IDs. Lowering the risk ceiling unlists affected managed templates rather than deleting saved memes. Source availability does not grant redistribution rights.</Text>
+          <Text><code>seed</code> imports allowed templates, downloads remaining manifest media, and creates any configured sample content. Re-running it preserves existing imports and IDs. Lowering the risk ceiling unlists affected managed templates rather than deleting saved memes.</Text>
           <LinkButton as={Link} to={{ pathname, search, hash: "#library" }} variant="quiet" data-testid="docs-setup-library-guide">Library Catalog, Ratings, and Filters</LinkButton>
           <PageHeader level={2} title="Start the App" />
           <Commands highlight>{`./run.sh config/dev.env dev`}</Commands>
@@ -451,27 +461,27 @@ bunx playwright install chromium`}</Commands>
           </Panel>
           <Panel variant="inset" id="authentication" className="docs-section" data-testid="docs-section-authentication">
             <PageHeader level={2} title="Authentication and OIDC" />
-              <Text>AUTH_MODE=dev allows passwordless username impersonation only in trusted local MODE=dev. Production requires AUTH_MODE=oidc, using a confidential web client, discovery, authorization code + PKCE, and server-side sessions. The browser reads the selected authentication mode from the API.</Text>
-              <Text>Create a confidential client with your OIDC provider. Set PUBLIC_ORIGIN, OIDC_ISSUER_URL, OIDC_CLIENT_ID, and OIDC_CLIENT_SECRET in the private server config. Register exactly PUBLIC_ORIGIN/api/auth/callback as the redirect URI, enable openid, and configure allowed users/groups and MFA at the provider. Keep the client secret server-side.</Text>
+              <Text><code>AUTH_MODE=dev</code> allows passwordless username impersonation only in trusted local <code>MODE=dev</code>. Production requires <code>AUTH_MODE=oidc</code>, using a confidential web client, discovery, authorization code + PKCE, and server-side sessions. The browser reads the selected authentication mode from the API.</Text>
+              <Text>Create a confidential client with your OIDC provider. Set <code>PUBLIC_ORIGIN</code>, <code>OIDC_ISSUER_URL</code>, <code>OIDC_CLIENT_ID</code>, and <code>OIDC_CLIENT_SECRET</code> in the private server config. Register exactly <code>PUBLIC_ORIGIN/api/auth/callback</code> as the redirect URI, enable openid, and configure allowed users/groups and MFA at the provider. Keep the client secret server-side.</Text>
               <Text>Use HTTPS for the public origin and identity endpoints; development loopback permits HTTP. Run <code>deployment</code>, restart, and verify login/logout. Discovery failure stops startup. <code>AUTH_SESSION_TTL_SECONDS</code> defaults to 604800 (7 days), range 1–2592000. Logout revokes the local session; provider SSO remains active.</Text>
-          <Setting name="Database and roles">DATABASE_URL is application data; TEST_DATABASE_URL, E2E_DATABASE_URL, and SNAPSHOT_TEST_DATABASE_URL must target separate disposable databases. Migrations in db/migrations are append-only. OIDC accounts are keyed by verified issuer + subject, never auto-linked by username/email. New users are not admins; a trusted database operator grants the local role. Follow docs/OPERATIONS.md for deliberate existing-account linking.</Setting>
+          <Setting name="Database and roles"><code>DATABASE_URL</code> is application data; <code>TEST_DATABASE_URL</code>, <code>E2E_DATABASE_URL</code>, and <code>SNAPSHOT_TEST_DATABASE_URL</code> must target separate disposable databases. Migrations in db/migrations are append-only. OIDC accounts are keyed by verified issuer + subject, never auto-linked by username/email. New users are not admins; a trusted database operator grants the local role. Follow docs/OPERATIONS.md for deliberate existing-account linking.</Setting>
           </Panel>
           <Panel variant="inset" id="storage" className="docs-section" data-testid="docs-section-storage">
             <PageHeader level={2} title="Media Storage" />
-              <Text>Storage retains immutable uploaded and rendered media. STORAGE_PROVIDER=local writes to LOCAL_STORAGE_DIR (default .data/storage). For deployment, set an explicit directory on a durable, writable, backed-up volume; do not rely on an ephemeral container filesystem.</Text>
-              <Text>Alternatively select STORAGE_PROVIDER=s3, provision a bucket, and set S3_BUCKET and S3_REGION. S3_ENDPOINT supports compatible services such as R2 or MinIO. Configure an AWS role/default credentials or both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY; never only one explicit credential. Keep credentials server-side.</Text>
+              <Text>Storage retains immutable uploaded and rendered media. <code>STORAGE_PROVIDER=local</code> writes to <code>LOCAL_STORAGE_DIR</code> (default .data/storage). For deployment, set an explicit directory on a durable, writable, backed-up volume; do not rely on an ephemeral container filesystem.</Text>
+              <Text>Alternatively select <code>STORAGE_PROVIDER=s3</code>, provision a bucket, and set <code>S3_BUCKET</code> and <code>S3_REGION</code>. <code>S3_ENDPOINT</code> supports compatible services such as R2 or MinIO. Configure an AWS role/default credentials or both <code>S3_ACCESS_KEY_ID</code> and <code>S3_SECRET_ACCESS_KEY</code>; never only one explicit credential. Keep credentials server-side.</Text>
               <Text>Run <code>deployment</code>, restart, and verify an image upload/download. Back up PostgreSQL and media; test restore. Changing providers leaves existing assets with their original provider. Unlisted media remains accessible by direct link.</Text>
-          <Setting name="Upload caps">MAX_UPLOAD_BYTES defaults to 20 MB. MAX_IMAGE_DIMENSION defaults to 4096 px, MAX_GIF_DIMENSION to 1024 px, and MAX_VIDEO_DIMENSION to 1920 px (longest edge). MAX_GIF_FRAMES defaults to 500 and MAX_VIDEO_FRAMES to 1800. Shared defaults are prechecked by the browser and enforced by storage on every write, including rendered output.</Setting>
+          <Setting name="Upload caps"><code>MAX_UPLOAD_BYTES</code> defaults to 20 MB. <code>MAX_IMAGE_DIMENSION</code> defaults to 4096 px, <code>MAX_GIF_DIMENSION</code> to 1024 px, and <code>MAX_VIDEO_DIMENSION</code> to 1920 px (longest edge). <code>MAX_GIF_FRAMES</code> defaults to 500 and <code>MAX_VIDEO_FRAMES</code> to 1800. Shared defaults are prechecked by the browser and enforced by storage on every write, including rendered output.</Setting>
           </Panel>
           <Panel variant="inset" id="search" className="docs-section" data-testid="docs-section-search">
             <PageHeader level={2} title="Semantic Template Search" />
-              <Text>Optional semantic search finds template images by their content and identifies visually similar uploads. Set SEARCH_ENABLED=true and start the runner to launch the CLIP/FAISS sidecar on SEARCH_PORT (default 4002). Its first start downloads roughly 600 MB; persist SEARCH_DATA_DIR (default .data/search) for the model and embedding cache.</Text>
+              <Text>Optional semantic search finds template images by their content and identifies visually similar uploads. Set <code>SEARCH_ENABLED=true</code> and start the runner to launch the CLIP/FAISS sidecar on <code>SEARCH_PORT</code> (default 4002). Its first start downloads roughly 600 MB; persist <code>SEARCH_DATA_DIR</code> (default .data/search) for the model and embedding cache.</Text>
               <Text><code>SEARCH_MODEL</code> selects a compatible transformers.js CLIP export; <code>SEARCH_URL</code> selects a separate sidecar. Keep it private with the API's internal token. Verify a natural-language query or duplicate-image lookup after startup.</Text>
               <Text><code>SEARCH_ENABLED=false</code> disables the sidecar. Name/tag search and byte-identical duplicate checks remain. Unavailable semantic search falls back to names/tags; videos always use names/tags. AI provider keys are independent.</Text>
           </Panel>
           <Panel variant="inset" id="flags" className="docs-section" data-testid="docs-section-flags">
             <PageHeader level={2} title="Flags and Content Reports" />
-              <Text>Signed-in users can flag a meme or template in place. Reports share the <code>FEEDBACK_PROVIDER</code> connector and destination; configure it through Verify feedback.</Text>
+              <Text>Signed-in users can flag a meme or template in place. Reports share the <code>FEEDBACK_PROVIDER</code> connector and destination; configure it through Verify Connectors.</Text>
               <Text>Open a meme/template, choose its flag control, select sex, drugs, violence, gore, or other, add details, and submit. Reports attach no automatic screenshots; the server resolves the target and reporter.</Text>
               <Text>With operator approval, submit an identified setup report and verify its target, reason, and details at the destination before opening access. Delivery errors preserve the draft; retry is manual.</Text>
           </Panel>
@@ -479,18 +489,18 @@ bunx playwright install chromium`}</Commands>
             <PageHeader level={2} title="AI Agent Provider (Bring Your Own Key)" />
               <Text>The optional Agent Provider turns directions into meme-edit actions. Shared deployment credentials are unsupported, so Status shows “Not configured.” Use a personal key.</Text>
               <Text>In your Profile → API Keys, select OpenAI, Gemini, or Anthropic, enter your key, and choose a model if needed. Verify with an AI edit. Manual creation works without AI.</Text>
-              <Text>OPENAI_TEXT_MODEL, GEMINI_TEXT_MODEL, and ANTHROPIC_TEXT_MODEL set suggested model names. OPENAI_BASE_URL, GEMINI_BASE_URL, and ANTHROPIC_BASE_URL can target a gateway. User settings and keys stay in browser localStorage; the API forwards each request with X-AI-Key and does not persist the key or result. Use a trusted browser and account with access to the chosen provider/model.</Text>
+              <Text><code>OPENAI_TEXT_MODEL</code>, <code>GEMINI_TEXT_MODEL</code>, and <code>ANTHROPIC_TEXT_MODEL</code> set suggested model names. <code>OPENAI_BASE_URL</code>, <code>GEMINI_BASE_URL</code>, and <code>ANTHROPIC_BASE_URL</code> can target a gateway. User settings and keys stay in browser localStorage; the API forwards each request with X-AI-Key and does not persist the key or result. Use a trusted browser and account with access to the chosen provider/model.</Text>
           </Panel>
           <Panel variant="inset" id="aiImage" className="docs-section" data-testid="docs-section-aiImage">
             <PageHeader level={2} title="AI Image Generator (Bring Your Own Key)" />
               <Text>The optional Image Generator creates or edits images through OpenAI or Gemini. Shared deployment credentials are unsupported; Status shows “Not configured.”</Text>
               <Text>In your Profile → API Keys, choose an Image Generator, enter your key, and optionally select a supported model. Verify with an image request. Normal uploads and manual edits work without AI.</Text>
-              <Text>OPENAI_IMAGE_MODEL and GEMINI_IMAGE_MODEL set default model names, and the corresponding BASE_URL settings support gateways. Personal keys/settings remain in browser localStorage; the stateless API proxy neither stores the keys nor saves generated images. Only results explicitly kept by the user become ordinary uploads, subject to storage byte, dimension, and frame caps.</Text>
+              <Text><code>OPENAI_IMAGE_MODEL</code> and <code>GEMINI_IMAGE_MODEL</code> set default model names, and the corresponding <code>BASE_URL</code> settings support gateways. Personal keys/settings remain in browser localStorage; the stateless API proxy neither stores the keys nor saves generated images. Only results explicitly kept by the user become ordinary uploads, subject to storage byte, dimension, and frame caps.</Text>
           </Panel>
           <Panel variant="inset" id="integrations" className="docs-section" data-testid="docs-section-integrations">
             <PageHeader level={2} title="Integrations and Services" />
           <Setting name="Meme integration API">Create a named token in Profile → API Keys → API tokens; store the once-shown secret in your integration backend. Keep it out of Slack messages and browser storage. Tokens remain active after logout; deleting one revokes that credential. <code>GET /api/search</code> takes <code>q</code>/<code>k</code>; <code>GET /api/format</code> takes a template name; <code>POST /api/post</code> takes <code>template</code>/<code>texts</code>. Only existing captions change: missing values become empty, extras are dropped, and posts are public. The separate Slack bot must acknowledge commands before rendering.</Setting>
-          <Text>INTERNAL_TOKEN protects internal service routes; API rendering requires matching nonempty values on API and storage. INTRO selects the build-time sign-in animation. Feedback connector options and receipt verification are detailed in the Verify feedback tab.</Text>
+          <Text><code>INTERNAL_TOKEN</code> protects internal service routes; API rendering requires matching nonempty values on API and storage. <code>INTRO</code> selects the build-time sign-in animation. Feedback connector options and receipt verification are detailed in the Verify Connectors tab.</Text>
           </Panel>
         </Stack>
       </Stack>}
@@ -516,27 +526,54 @@ FEEDBACK_PROVIDER=webhook
 FEEDBACK_WEBHOOK_URL=https://feedback.example.com/REPLACE_WITH_ENDPOINT
 SEARCH_ENABLED=false`}</Commands>
           <Setting name="1. Database and media">Provision a dedicated PostgreSQL database and durable local storage or an S3 bucket. Plan backups of the database and every stored asset. Do not reuse development/test databases or enable sample data.</Setting>
-          <Setting name="2. Identity and HTTPS">Provision the OIDC client, register https://memes.example.com/api/auth/callback for the example origin, and restrict users/groups and require MFA at the provider as appropriate. Terminate HTTPS at a reverse proxy to WEB_PORT, preserving Cookie, Set-Cookie, Origin, and Authorization. Keep API, storage, and search ports private.</Setting>
-          <Setting name="3. Secrets and feedback">Generate INTERNAL_TOKEN with openssl rand -hex 32 (production requires at least 32 characters). Keep credentials outside Git/chat. Confirm the feedback destination with the operator and configure one of the connectors in the Verify feedback tab; do not silently disable feedback.</Setting>
+          <Setting name="2. Identity and HTTPS">Provision the OIDC client, register https://memes.example.com/api/auth/callback for the example origin, and restrict users/groups and require MFA at the provider as appropriate. Terminate HTTPS at a reverse proxy to <code>WEB_PORT</code>, preserving Cookie, Set-Cookie, Origin, and Authorization. Keep API, storage, and search ports private.</Setting>
+          <Setting name="3. Secrets and feedback">Generate <code>INTERNAL_TOKEN</code> with openssl rand -hex 32 (production requires at least 32 characters). Keep credentials outside Git/chat. Confirm the feedback destination with the operator and configure one of the connectors in the Verify Connectors tab; do not silently disable feedback.</Setting>
           <Commands>{`./run.sh /secure/path/memegen.env deployment
 ./run.sh /secure/path/memegen.env setup
 ./run.sh /secure/path/memegen.env start`}</Commands>
           <Text><code>deployment</code> validates local settings; <code>setup</code> also enforces them. <code>start</code> builds, migrates, and runs services. Verify SSO login/logout, an upload, feedback/report receipt, and backup/restore before opening access. OIDC discovery failure stops services.</Text>
           <Text>Status shows configuration availability. Persist the model/cache directory for optional search; AI uses personal keys. Production builds omit <code>/docs</code> and its navigation.</Text>
+          <img src={productionChecklist} alt="To-do list: setup memegen, crossed out." className="docs-production-art" width={736} height={413} loading="lazy" data-testid="docs-production-checklist-art" />
         </Stack>
       </Stack>}
 
       {section.id === "feedback" && <Stack data-testid="docs-section-feedback">
-        <PageHeader title="Configure and Verify Feedback Delivery" />
+        <PageHeader title="Verify Connectors" />
         <Stack gap="sm">
           <Text>Set <code>FEEDBACK_PROVIDER</code> to <code>email</code>, <code>slack</code>, or <code>webhook</code> for feedback and reports. Production requires a destination; <code>disabled</code> is dev-only. Confirm the operator’s destination before entering credentials.</Text>
           <Text>Submission requires sign-in and an exact browser Origin match. Set <code>PUBLIC_ORIGIN</code> when local browsing uses a hostname other than <code>http://localhost:WEB_PORT</code>. With your config, run <code>deployment --options</code> for choices, then <code>deployment</code> to validate locally, and restart services.</Text>
-          <Setting name="Email">Set SMTP_HOST, SMTP_PORT, SMTP_SECURE, FEEDBACK_EMAIL_FROM, and FEEDBACK_EMAIL_TO (one sender/recipient each). If authentication is required, set both SMTP_USER and SMTP_PASSWORD. Production uses implicit TLS (465, true) or required STARTTLS (587, false); screenshots are MIME attachments.</Setting>
-          <Setting name="Slack">Set FEEDBACK_SLACK_BOT_TOKEN and FEEDBACK_SLACK_CHANNEL. Install a bot with chat:write and files:write, and invite it to the channel. Screenshots upload privately in the message thread; an incoming webhook alone cannot upload them.</Setting>
-          <Setting name="HTTPS webhook">Set FEEDBACK_WEBHOOK_URL and optionally FEEDBACK_WEBHOOK_TOKEN for bearer authentication. The JSON payload contains kind, message, path, user, and screenshots with base64 content; reports also include target and reason. Delivery needs a 2xx response without an explicit failure in its JSON response.</Setting>
+          <Setting name="Email">Set <code>SMTP_HOST</code>, <code>SMTP_PORT</code>, <code>SMTP_SECURE</code>, <code>FEEDBACK_EMAIL_FROM</code>, and <code>FEEDBACK_EMAIL_TO</code> (one sender/recipient each). If authentication is required, set both <code>SMTP_USER</code> and <code>SMTP_PASSWORD</code>. Production uses implicit TLS (465, true) or required STARTTLS (587, false); screenshots are MIME attachments.</Setting>
+          <Setting name="Slack">Set <code>FEEDBACK_SLACK_BOT_TOKEN</code> and <code>FEEDBACK_SLACK_CHANNEL</code>. Install a bot with chat:write and files:write, and invite it to the channel. Screenshots upload privately in the message thread; an incoming webhook alone cannot upload them.</Setting>
+          <Setting name="HTTPS webhook">Set <code>FEEDBACK_WEBHOOK_URL</code> and optionally <code>FEEDBACK_WEBHOOK_TOKEN</code> for bearer authentication. The JSON payload contains kind, message, path, user, and screenshots with base64 content; reports also include target and reason. Delivery needs a 2xx response without an explicit failure in its JSON response.</Setting>
           <Text>With operator approval, send an identified setup message and report through the signed-in app. Verify both at the destination before opening access.</Text>
           <Text>Limits: 4,000 characters and two PNG/JPEG/WebP screenshots, up to 2 MiB each. Capture omits form fields, API key settings, and feedback controls. Review/remove screenshots for other visible personal information. Reports attach no screenshots automatically; feedback images go directly to the connector.</Text>
           <Text>Delivery is synchronous; errors preserve the draft. Retry is manual. Partial Slack failures may leave text delivered without screenshots: check receipt before retrying. The operator controls destination retention and access.</Text>
+        </Stack>
+      </Stack>}
+
+      {section.id === "legal" && <Stack data-testid="docs-legal">
+        <PageHeader title="Legal and Privacy Policy" />
+        <Text>This section describes memegen’s content rights and data handling. Each deployment’s operator is responsible for its public terms, privacy notice, contact details, and retention rules. This development-only guide is not available to production visitors.</Text>
+        <Stack gap="sm">
+          <Panel variant="inset" id="legal-rights" className="docs-section" data-testid="docs-section-legal-rights">
+            <PageHeader level={2} title="Media Rights" />
+            <Text>Templates, artwork, fonts, and user uploads may have separate copyright, trademark, or license terms. Source links record provenance; source availability and catalog inclusion do not grant redistribution rights.</Text>
+            <Text>Upload, publish, or redistribute content only when you have the necessary rights or another lawful basis. Review source and font terms before deploying, exporting, or sharing snapshots. Risk ratings describe audience suitability, not ownership or permission.</Text>
+            <Text>Direct copyright or other rights concerns to the deployment operator, identifying the content and the relevant rights or source.</Text>
+          </Panel>
+          <Panel variant="inset" id="legal-privacy" className="docs-section" data-testid="docs-section-legal-privacy">
+            <PageHeader level={2} title="Privacy Policy" />
+            <Text><strong>Accounts and content:</strong> the application stores account identifiers, usernames, content and editing metadata, comments, votes, favorites, and uploaded media to provide its features. OIDC sign-in links the provider’s issuer and subject to an account and uses a session cookie. Provider access, ID, and refresh tokens are not persisted.</Text>
+            <Text><strong>Visibility:</strong> public posts appear in feeds. Unlisted content and drafts still open by direct link, and media remains publicly addressable. Unlisted is not a privacy control; do not upload confidential material on that assumption. Integration API posts are public, even when initiated from a private Slack channel.</Text>
+            <Text><strong>Browser storage and AI:</strong> preferences and personal AI provider keys/settings use browser storage. AI requests pass through the API to the selected provider with the user’s key and request content. The proxy does not persist those keys or results; explicitly kept results become normal stored uploads. The selected provider’s own policies apply.</Text>
+            <Text><strong>Feedback and integrations:</strong> submitted feedback and reports send reporter identity, message or report details, and any attached screenshots to the operator’s email, Slack, or webhook destination. Review screenshots before sending. Slack integrations also send their search previews and published output to Slack. Connector and provider retention rules apply to those copies.</Text>
+            <Text><strong>Usage records and external requests:</strong> successful sign-ins record user IDs and UTC dates for admin-only analytics. Deletion audit records retain actor/resource details and timestamps. Remote image previews contact their source hosts; hosting, identity, and other configured services may maintain their own logs under their policies.</Text>
+          </Panel>
+          <Panel variant="inset" id="legal-retention" className="docs-section" data-testid="docs-section-legal-retention">
+            <PageHeader level={2} title="Retention and Requests" />
+            <Text>Deleting a post or template does not automatically erase its stored media. Backups, connector copies, and append-only audit records have separate retention; audit history survives account and content deletion. Logging out ends the application session but does not revoke integration API tokens or sign out of the identity provider.</Text>
+            <Text>Contact the deployment operator for privacy questions, access or deletion requests, and the retention rules that apply to that installation. Operators must publish their contact and policy information outside this dev-only guide and address requests under applicable law, including retained backups and third-party copies.</Text>
+          </Panel>
         </Stack>
       </Stack>}
     </Stack>

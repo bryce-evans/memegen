@@ -50,7 +50,7 @@ export function register(
           v.first_day::timestamp at time zone 'UTC' as starts_at
         from bounds b cross join lateral (values
           ('day', 0, b.today), ('week', 1, b.today - 6),
-          ('month', 2, b.today - 29), ('allTime', 3, null::date)
+          ('month', 2, b.today - 29), ('quarter', 3, b.today - 89), ('allTime', 4, null::date)
         ) as v(id, position, first_day)
       ), events as (
         select u.created_at as happened_at, 'user' as kind, null::uuid as user_id

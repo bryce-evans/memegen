@@ -4,7 +4,7 @@ import { E2E_ENV } from "./environment.ts";
 import { apiGet, apiMeme, apiPost, apiTemplate, apiUser, signIn } from "./helpers.ts";
 import { expect, scoped, test } from "./test.ts";
 
-test("admin analytics reports retained content and switches UTC ranges", async ({ page, request }) => {
+test("admin analytics keeps 90-day charts fixed while switching summary periods", async ({ page, request }) => {
   const admin = await apiUser(request, scoped("analytics-admin"));
   const owner = await apiUser(request, scoped("analytics-owner"));
   const roleSql = createSql(E2E_ENV.DATABASE_URL);
@@ -39,18 +39,21 @@ test("admin analytics reports retained content and switches UTC ranges", async (
   await expect(page.getByTestId("profile-tab-settings")).toBeVisible();
   await expect(page.getByTestId("nav-docs")).toBeVisible();
   await expect(page.getByTestId("nav-status")).toBeVisible();
-  const chart = page.getByTestId("analytics-chart");
+  const chart = page.getByTestId("analytics-web-chart");
+  const apiChart = page.getByTestId("analytics-api-chart");
+  await expect(apiChart.getByTestId("line-chart-inspect-posts")).toHaveCount(0);
+  await expect(chart.getByTestId("line-chart-inspect-apiSearches")).toHaveCount(0);
   const historicalPost = chart.locator(`[data-series="posts"] [data-date="${historicalDate}"]`);
   await expect(historicalPost).toHaveAttribute("data-value", "2");
   await expect(chart.locator(`[data-series="templates"] [data-date="${historicalDate}"]`)).toHaveAttribute("data-value", "2");
   await expect(chart.locator(`[data-series="newUsers"] [data-date="${historicalDate}"]`)).toHaveAttribute("data-value", "1");
   await expect(chart.locator(`[data-series="comments"] [data-date="${historicalDate}"]`)).toHaveAttribute("data-value", "1");
-  const analytics = await apiGet<AdminAnalytics>(request, "/api/admin/analytics?days=30", admin);
+  const analytics = await apiGet<AdminAnalytics>(request, "/api/admin/analytics?days=90", admin);
   expect(historicalDate < analytics.loginTrackingStartedAt.slice(0, 10)).toBe(true);
   await expect(chart.locator(`[data-series="uniqueLogins"] [data-date="${historicalDate}"]`)).toHaveCount(0);
   expect(historicalDate < analytics.apiTrackingStartedAt.slice(0, 10)).toBe(true);
   for (const key of ["apiTokensCreated", "apiSearches", "apiPosts"]) {
-    await expect(chart.locator(`[data-series="${key}"] [data-date="${historicalDate}"]`)).toHaveCount(0);
+    await expect(apiChart.locator(`[data-series="${key}"] [data-date="${historicalDate}"]`)).toHaveCount(0);
   }
   const historicalIndex = analytics.daily.findIndex((day) => day.date === historicalDate);
   for (const [key, value] of [["posts", "Posts: 2"], ["templates", "Templates: 2"], ["newUsers", "New users: 1"],
@@ -102,25 +105,35 @@ test("admin analytics reports retained content and switches UTC ranges", async (
   await expect(loginTooltip).toContainText(analytics.to);
   await loginPlot.press("ArrowLeft");
   await expect(loginTooltip).toContainText(analytics.daily.at(-2)!.date);
-  await chart.getByTestId("line-chart-values").click();
-  const historicalDetails = chart.locator(`.ui-line-chart-data > [data-date="${historicalDate}"]`);
-  await expect(historicalDetails.locator('[data-series="uniqueLogins"]')).toHaveText("Not tracked");
   for (const key of ["apiTokensCreated", "apiSearches", "apiPosts"]) {
-    await expect(historicalDetails.locator(`[data-series="${key}"]`)).toHaveText("Not tracked");
+    const plot = apiChart.getByTestId(`line-chart-inspect-${key}`);
+    await plot.focus();
+    await plot.press("Home");
+    const tooltip = apiChart.getByTestId(`line-chart-hover-${key}`);
+    await expect(tooltip).toContainText(analytics.from);
+    await expect(tooltip).toContainText("Not tracked");
   }
-  await expect(historicalDetails.locator('[data-series="posts"]')).toHaveText("2");
   const today = analytics.daily.find((day) => day.date === analytics.to)!;
   await expect(chart.locator(`[data-series="uniqueLogins"] [data-date="${analytics.to}"]`)).toHaveAttribute("data-value", String(today.uniqueLogins));
-  for (const days of [7, 90, 30]) {
-    await page.getByTestId(`analytics-range-${days}`).click();
-    const expected = await apiGet<AdminAnalytics>(request, `/api/admin/analytics?days=${days}`, admin);
-    await expect(page.getByTestId("analytics-date-range")).toContainText(`${expected.from} – ${expected.to}`);
+  const summary = await apiGet<DeploymentStats>(request, "/api/admin/analytics/summary", admin);
+  for (const [days, periodId] of [[7, "week"], [90, "quarter"], [30, "month"]] as const) {
+    await page.getByTestId("analytics-summary").getByTestId(`analytics-range-${days}`).click();
+    const period = summary.periods.find((entry) => entry.id === periodId)!;
+    await expect(page.getByTestId(`stats-${periodId}-posts`)).toHaveText(String(period.posts));
+    await expect(page.getByTestId(`stats-${periodId}-uniqueLogins`)).toHaveText(String(period.uniqueLogins));
+    await expect(page.getByTestId("analytics-summary").getByTestId(/^stats-period-/)).toHaveCount(1);
+    for (const other of ["week", "month", "quarter"]) {
+      if (other !== periodId) await expect(page.getByTestId(`stats-period-${other}`)).toHaveCount(0);
+    }
+    await expect(page.getByTestId("analytics-date-range")).toContainText(`${analytics.from} – ${analytics.to}`);
     const posts = chart.locator('[data-series="posts"] [data-date]');
-    await expect(posts).toHaveCount(days);
-    await expect(posts.first()).toHaveAttribute("data-date", expected.from);
-    await expect(posts.last()).toHaveAttribute("data-date", expected.to);
-    if (days === 7) await expect(historicalPost).toHaveCount(0);
-    else await expect(historicalPost).toHaveAttribute("data-value", "2");
+    await expect(posts).toHaveCount(90);
+    await expect(posts.first()).toHaveAttribute("data-date", analytics.from);
+    await expect(posts.last()).toHaveAttribute("data-date", analytics.to);
+    await expect(historicalPost).toHaveAttribute("data-value", "2");
+    const trackedApiDays = analytics.daily.filter((day) => day.date >= analytics.apiTrackingStartedAt.slice(0, 10));
+    await expect(apiChart.getByTestId("line-chart-inspect-apiSearches").getByTestId("line-chart-point")).toHaveCount(trackedApiDays.length);
+    await expect(apiChart.getByTestId("line-chart-inspect-apiSearches").getByTestId("line-chart-point").last()).toHaveAttribute("data-date", analytics.to);
   }
   await expect(page.getByTestId("analytics-total-users")).toHaveText(String(before.totals.users));
   await expect(page.getByTestId("analytics-total-posts")).toHaveText(String(before.totals.posts + 2));
@@ -152,14 +165,15 @@ test("admin analytics reports retained content and switches UTC ranges", async (
   await expect(page.getByTestId("profile-tab-settings")).toBeVisible();
   await expect(page.getByTestId("analytics-summary")).toBeVisible();
   await expect(page.getByTestId("analytics-panel")).toHaveAttribute("aria-busy", "false");
-  for (const plot of await chart.getByTestId("line-chart-plot").all()) {
-    const bounds = await plot.boundingBox();
-    expect(bounds).not.toBeNull();
-    expect(bounds!.width).toBeGreaterThan(200);
-    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+  for (const group of [chart, apiChart]) {
+    for (const plot of await group.getByTestId("line-chart-plot").all()) {
+      const bounds = await plot.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect(bounds!.width).toBeGreaterThan(200);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+    }
   }
-  await chart.getByTestId("line-chart-values").click();
-  await expect(historicalDetails.locator('[data-series="posts"]')).toHaveText("2");
+  await expect(historicalPost).toHaveAttribute("data-value", "2");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
@@ -184,10 +198,12 @@ test("analytics shows loading and recovers from a real authorization error", asy
     releaseRequest();
     await forbidden;
     await expect(page.getByTestId("analytics-error")).toBeVisible();
-    await expect(page.getByTestId("analytics-chart")).toHaveCount(0);
+    await expect(page.getByTestId("analytics-web-chart")).toHaveCount(0);
+    await expect(page.getByTestId("analytics-api-chart")).toHaveCount(0);
     await sql`update users set is_admin = true where id = ${admin.id}`;
     await page.getByTestId("analytics-retry").click();
-    await expect(page.getByTestId("analytics-chart")).toBeVisible();
+    await expect(page.getByTestId("analytics-web-chart")).toBeVisible();
+    await expect(page.getByTestId("analytics-api-chart")).toBeVisible();
     await expect(page.getByTestId("analytics-error")).toHaveCount(0);
     await expect(page.getByTestId("analytics-panel")).toHaveAttribute("aria-busy", "false");
   } finally {
@@ -224,7 +240,7 @@ test("admin analytics is limited to the admin's own profile and old analytics li
   expect((await request.get("/api/admin/analytics", { headers: { "x-user-id": ordinary.id } })).status()).toBe(403);
 });
 
-test("zero activity remains plotted across a UTC year boundary with readable storage units", async ({ page, request }) => {
+test("Web and API charts scale independently and preserve zero activity across a UTC year boundary", async ({ page, request }) => {
   const admin = await apiUser(request, scoped("analytics-zero-admin"));
   const sql = createSql(E2E_ENV.DATABASE_URL);
   try { await sql`update users set is_admin = true where id = ${admin.id}`; } finally { await sql.end(); }
@@ -234,28 +250,31 @@ test("zero activity remains plotted across a UTC year boundary with readable sto
     const days = Number(new URL(route.request().url()).searchParams.get("days"));
     const daily = Array.from({ length: days }, (_, index) => ({
       date: new Date(Date.UTC(2027, 0, 1 - days + 1 + index)).toISOString().slice(0, 10),
-      uniqueLogins: 0, posts: 0, templates: 0, newUsers: 0, comments: 0,
-      apiTokensCreated: 0, apiSearches: 0, apiPosts: 0,
+      uniqueLogins: 0, posts: index === days - 1 ? 3 : 0, templates: 0, newUsers: 0, comments: 0,
+      apiTokensCreated: 0, apiSearches: index === days - 1 ? 100 : 0, apiPosts: 0,
     }));
     const payload: AdminAnalytics = {
       timezone: "UTC", from: daily[0]!.date, to: daily[daily.length - 1]!.date,
       loginTrackingStartedAt: "2026-01-01T00:00:00.000Z",
       apiTrackingStartedAt: "2026-01-01T00:00:00.000Z",
-      totals: { users: 0, posts: 0, templates: 0, drafts: 0, comments: 0, apiTokensCreated: 0, activeApiTokenUsers: 0, apiSearches: 0, apiPosts: 0, storageBytes: days === 30 ? 1.5 * 1024 ** 3 : days === 7 ? 512 * 1024 : 2.5 * 1024 ** 2 },
+      totals: { users: 0, posts: 3, templates: 0, drafts: 0, comments: 0, apiTokensCreated: 0, activeApiTokenUsers: 0, apiSearches: 100, apiPosts: 0, storageBytes: 1.5 * 1024 ** 3 },
       daily,
     };
     await route.fulfill({ json: payload });
   });
   await page.getByTestId("profile-tab-admin").click();
-  const chart = page.getByTestId("analytics-chart");
+  const chart = page.getByTestId("analytics-web-chart");
+  const apiChart = page.getByTestId("analytics-api-chart");
   await expect(page.getByTestId("analytics-total-storageBytes")).toHaveText("1.5 GB");
+  await expect(chart.getByTestId("line-chart-scale-posts").getByTestId("line-chart-tick").first()).toHaveText("3");
+  await expect(apiChart.getByTestId("line-chart-scale-apiSearches").getByTestId("line-chart-tick").first()).toHaveText("100");
   await page.getByTestId("analytics-range-7").click();
-  await expect(page.getByTestId("analytics-date-range")).toContainText("2026-12-26 – 2027-01-01");
-  await expect(page.getByTestId("analytics-total-storageBytes")).toHaveText("512.0 KB");
-  for (const key of ["uniqueLogins", "posts", "templates", "newUsers", "comments", "apiTokensCreated", "apiSearches", "apiPosts"]) {
-    const series = chart.locator(`.ui-line-chart-series [data-series="${key}"]`);
+  await expect(page.getByTestId("analytics-date-range")).toContainText("2026-10-04 – 2027-01-01");
+  await expect(page.getByTestId("analytics-total-storageBytes")).toHaveText("1.5 GB");
+  for (const key of ["uniqueLogins", "templates", "newUsers", "comments", "apiTokensCreated", "apiPosts"]) {
+    const series = (key.startsWith("api") ? apiChart : chart).locator(`.ui-line-chart-series [data-series="${key}"]`);
     await expect(series.getByTestId("line-chart-plot")).toBeVisible();
-    await expect(series.locator('[data-value="0"]')).toHaveCount(7);
+    await expect(series.locator('[data-value="0"]')).toHaveCount(90);
     const line = series.locator(".ui-line-chart-line");
     const geometry = await line.evaluate((element) => {
       const bounds = (element as SVGGraphicsElement).getBBox();
@@ -281,19 +300,22 @@ test("zero activity remains plotted across a UTC year boundary with readable sto
   await zeroPlot.hover({ position: { x: 1, y: 20 } });
   const zeroTooltip = chart.getByTestId("line-chart-hover-posts");
   await expect(zeroTooltip).toBeVisible();
-  await expect(zeroTooltip).toContainText("2026-12-26");
+  await expect(zeroTooltip).toContainText("2026-10-04");
   await expect(zeroTooltip).toContainText("Posts: 0");
   await zeroPlot.focus();
   await zeroPlot.press("End");
   await expect(zeroTooltip).toContainText("2027-01-01");
+  await expect(zeroTooltip).toContainText("Posts: 3");
   await zeroPlot.press("Tab");
   await page.getByTestId("analytics-date-range").hover();
   await expect(zeroTooltip).toBeHidden();
-  await chart.getByTestId("line-chart-values").click();
-  const details = chart.locator('.ui-line-chart-data > [data-date="2027-01-01"]');
-  await expect(details.locator("dd")).toHaveText(["0", "0", "0", "0", "0", "0", "0", "0"]);
+  const apiPlot = apiChart.getByTestId("line-chart-inspect-apiSearches");
+  await apiPlot.focus();
+  await apiPlot.press("End");
+  await expect(apiChart.getByTestId("line-chart-hover-apiSearches")).toContainText("2027-01-01");
+  await expect(apiChart.getByTestId("line-chart-hover-apiSearches")).toContainText("API searches: 100");
   await page.getByTestId("analytics-range-90").click();
-  await expect(page.getByTestId("analytics-total-storageBytes")).toHaveText("2.5 MB");
+  await expect(page.getByTestId("analytics-total-storageBytes")).toHaveText("1.5 GB");
 });
 
 test("API analytics counts successful integration events and distinct current token owners", async ({ page, request }) => {
@@ -339,10 +361,16 @@ test("API analytics counts successful integration events and distinct current to
   const after = await apiGet<AdminAnalytics>(request, "/api/admin/analytics", admin);
   const todayBefore = before.daily.find((day) => day.date === after.to)!;
   const todayAfter = after.daily.find((day) => day.date === after.to)!;
-  for (const [field, delta] of [["apiTokensCreated", 2], ["apiSearches", 2], ["apiPosts", 1]] as const) {
+  const eventChanges = [["apiTokensCreated", 2], ["apiSearches", 2], ["apiPosts", 1]] as const;
+  for (const [field, delta] of eventChanges) {
     expect(todayAfter[field]).toBe(todayBefore[field] + delta);
-    await expect(page.getByTestId("analytics-chart").locator(`[data-series="${field}"] [data-date="${after.to}"]`)).toHaveAttribute("data-value", String(todayAfter[field]));
-    for (const period of summaryBefore.periods) {
+    await expect(page.getByTestId("analytics-api-chart").locator(`[data-series="${field}"] [data-date="${after.to}"]`)).toHaveAttribute("data-value", String(todayAfter[field]));
+  }
+  for (const period of summaryBefore.periods) {
+    const days = period.id === "week" ? 7 : period.id === "month" ? 30 : period.id === "quarter" ? 90 : null;
+    if (!days) continue;
+    await page.getByTestId(`analytics-range-${days}`).click();
+    for (const [field, delta] of eventChanges) {
       await expect(page.getByTestId(`stats-${period.id}-${field}`)).toHaveText(String(period[field] + delta));
     }
   }

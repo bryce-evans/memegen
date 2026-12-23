@@ -17,6 +17,7 @@ async function post(request: APIRequestContext, token: string, template: Templat
   expect(response.status(), await response.text()).toBe(201);
   const result: IntegrationPostResult = await response.json();
   expect(result.meme.postedAt).not.toBeNull();
+  expect(result.meme.postedVia).toBe("api");
   expect(result.meme.visibility).toBe("public");
   expect(result.meme.upvotes).toBe(1);
   return result;
@@ -46,6 +47,11 @@ test("API captions render into a real public meme, preserve layers, fill missing
   expect(made.meme.title).toBe("TOP ONLY");
   expect(made.url).toBe(`${new URL(page.url()).origin}/m/${made.meme.id}`);
   expect(made.imageUrl).toBe(`${new URL(page.url()).origin}/storage${made.meme.outputAsset.contentPath}`);
+  const saved = await apiGet<IntegrationPostResult["meme"]>(request, `/api/memes/${made.meme.id}`, user);
+  expect(saved.postedVia).toBe("api");
+  const reposted = await apiPost<IntegrationPostResult["meme"]>(request, `/api/memes/${made.meme.id}/post`, user, {}, 200);
+  expect(reposted.postedVia).toBe("api");
+  expect(reposted.postedAt).toBe(made.meme.postedAt);
   await page.goto(made.url);
   await expect(page.getByTestId("meme-media")).toBeVisible();
   const pixels = await page.evaluate(async (url) => {

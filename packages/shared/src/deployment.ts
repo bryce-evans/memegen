@@ -17,7 +17,7 @@ export interface DeploymentStats {
   loginTrackingStartedAt: string;
   apiTrackingStartedAt: string;
   periods: {
-    id: "day" | "week" | "month" | "allTime";
+    id: "day" | "week" | "month" | "quarter" | "allTime";
     from: string | null;
     to: string;
     users: number;

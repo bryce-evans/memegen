@@ -250,6 +250,9 @@ export interface TemplateUsage {
 export const VISIBILITIES = ["public", "unlisted"] as const;
 export type Visibility = (typeof VISIBILITIES)[number];
 
+/** Server-selected publication channels; extend when adding another posting entry point. */
+export type PostChannel = "web" | "api";
+
 export interface Meme {
   id: string;
   title: string;
@@ -264,6 +267,8 @@ export interface Meme {
   panels: PanelSet | null;
   visibility: Visibility;
   postedAt: string | null;
+  /** First publication channel; null for drafts and posts predating channel tracking. */
+  postedVia: PostChannel | null;
   createdAt: string;
   updatedAt: string;
   upvotes: number;

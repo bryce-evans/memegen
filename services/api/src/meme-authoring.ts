@@ -1,4 +1,4 @@
-import type { MemeAuthoringInput, Meme, Template, User } from "@memegen/shared";
+import type { MemeAuthoringInput, Meme, PostChannel, Template, User } from "@memegen/shared";
 import type { Sql, TransactionSql } from "@memegen/server-kit";
 import { loadMeme, requireLayerAssets, requireMemePanels, requireOwnOutput } from "./access.ts";
 import { memeListed, toMeme } from "./rows.ts";
@@ -15,7 +15,7 @@ export async function authorUpvote(sql: TransactionSql, memeId: string, authorId
 /** Browser and integration publication share validation and one authoring transaction. */
 export async function createMeme(
   sql: Sql, user: User, template: Template, body: Omit<MemeAuthoringInput, "templateId">,
-  source: "browser" | "api" = "browser",
+  source: PostChannel,
 ): Promise<Meme> {
   const output = await requireOwnOutput(sql, body.outputAssetId, user);
   const panels = requireMemePanels(template.panels?.pack.map((asset) => asset.id) ?? null, body.panels);
@@ -32,6 +32,7 @@ export async function createMeme(
         panels: panels ? tx.json(panels as never) : null,
         visibility: body.visibility,
         posted_at: body.post ? new Date() : null,
+        posted_via: body.post ? source : null,
       })} returning id`;
     if (body.tags.length) await replaceMemeTags(tx, row!.id, body.tags, user.id);
     if (body.post) await authorUpvote(tx, row!.id, user.id);

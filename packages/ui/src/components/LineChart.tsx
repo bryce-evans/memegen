@@ -117,7 +117,7 @@ function LineChartBase({ label, series, data, axisLabel, className, ...rest }: L
               </div>
               <PlotInspection series={item} data={data}>
                 <svg className="ui-line-chart-plot" data-testid="line-chart-plot" viewBox="0 0 1000 120" preserveAspectRatio="none" role="img" aria-labelledby={titleId}>
-                  <desc>Counts from 0 to {ceiling}. Gaps indicate unavailable data. Hover or focus the plot and use arrow keys for daily values, or open View daily data below.</desc>
+                  <desc>Counts from 0 to {ceiling}. Gaps indicate unavailable data. Hover or focus the plot and use arrow keys for daily values.</desc>
                   <path className="ui-line-chart-grid" d="M0,8 H1000 M0,60 H1000 M0,112 H1000" />
                   <path className="ui-line-chart-line" d={path} vectorEffect="non-scaling-stroke" />
                   {data.map((datum, index) => {
@@ -134,19 +134,6 @@ function LineChartBase({ label, series, data, axisLabel, className, ...rest }: L
         })}
       </ul>
       <div className="ui-line-chart-axis" aria-label={axisLabel}><span>{first}</span><span>{last}</span></div>
-      <details className="ui-line-chart-details">
-        <summary data-testid="line-chart-values">View daily data</summary>
-        <ol className="ui-line-chart-data">
-          {data.map((datum) => (
-            <li key={datum.label} data-date={datum.label}>
-              <strong>{datum.label}</strong>
-              <dl>{series.map((item) => (
-                <div key={item.key}><dt>{item.label}</dt><dd data-series={item.key}>{datum.values[item.key] == null ? "Not tracked" : datum.values[item.key]!.toLocaleString()}</dd></div>
-              ))}</dl>
-            </li>
-          ))}
-        </ol>
-      </details>
     </figure>
   );
 }

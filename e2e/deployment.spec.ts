@@ -96,7 +96,10 @@ test("deployment pages show connector availability and retained counts across UT
     await expect(page.getByTestId("analytics-panel")).toHaveAttribute("aria-busy", "false");
     await expect(page.getByTestId("profile-tab-settings")).toBeVisible();
     for (const period of before.periods) {
-      const added = period.id === "month" || period.id === "allTime" ? 1 : 0;
+      const days = period.id === "week" ? 7 : period.id === "month" ? 30 : period.id === "quarter" ? 90 : null;
+      if (!days) continue;
+      await page.getByTestId(`analytics-range-${days}`).click();
+      const added = period.id === "week" ? 0 : 1;
       for (const metric of ["users", "posts", "templates"] as const) {
         await expect(page.getByTestId(`stats-${period.id}-${metric}`)).toHaveText(String(period[metric] + added));
       }
@@ -104,11 +107,12 @@ test("deployment pages show connector availability and retained counts across UT
       await expect(page.getByTestId(`stats-${period.id}-uniqueLogins`)).toHaveText(String(period.uniqueLogins + 1));
     }
     await page.goto("/analytics");
-    await expect(page.getByTestId("stats-allTime-posts")).toHaveText(String(before.periods.find((period) => period.id === "allTime")!.posts + 1));
+    await expect(page.getByTestId("stats-month-posts")).toHaveText(String(before.periods.find((period) => period.id === "month")!.posts + 1));
     await apiMeme(request, owner, { title: "New post after analytics loaded", templateId: template.id });
     await page.reload();
-    await expect(page.getByTestId("stats-day-posts")).toHaveText(String(before.periods.find((period) => period.id === "day")!.posts + 1));
-    await expect(page.getByTestId("stats-allTime-posts")).toHaveText(String(before.periods.find((period) => period.id === "allTime")!.posts + 2));
+    await expect(page.getByTestId("stats-month-posts")).toHaveText(String(before.periods.find((period) => period.id === "month")!.posts + 2));
+    await page.getByTestId("analytics-range-7").click();
+    await expect(page.getByTestId("stats-week-posts")).toHaveText(String(before.periods.find((period) => period.id === "week")!.posts + 1));
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByTestId("gallery-menu").click();
@@ -178,12 +182,17 @@ test("deployment pages recover from authorization changes without showing stale 
       await page.getByTestId("profile-tab-admin").click();
       await expect(page.getByTestId("analytics-panel")).toHaveAttribute("aria-busy", "false");
       await sql`update users set is_admin = false where id = ${admin.id}`;
-      await page.getByTestId(endpoint === "analytics" ? "analytics-range-7" : "nav-status").click();
+      if (endpoint === "analytics") {
+        await page.getByTestId("profile-tab-settings").click();
+        await page.getByTestId("profile-tab-admin").click();
+      } else {
+        await page.getByTestId("nav-status").click();
+      }
       await expect(page.getByTestId(`${endpoint}-error`)).toBeVisible();
-      await expect(page.getByTestId(endpoint === "status" ? "status-connection-feedback" : "stats-day-users")).toHaveCount(0);
+      await expect(page.getByTestId(endpoint === "status" ? "status-connection-feedback" : "stats-month-users")).toHaveCount(0);
       await sql`update users set is_admin = true where id = ${admin.id}`;
       await page.getByTestId(`${endpoint}-retry`).click();
-      await expect(page.getByTestId(endpoint === "status" ? "status-connection-feedback" : "stats-day-users")).toBeVisible();
+      await expect(page.getByTestId(endpoint === "status" ? "status-connection-feedback" : "stats-month-users")).toBeVisible();
       await expect(page.getByTestId(`${endpoint}-error`)).toHaveCount(0);
     }
   } finally {

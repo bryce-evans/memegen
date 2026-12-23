@@ -23,7 +23,7 @@ export function register(app: ApiApp, sql: Sql): void {
     const user = requireUser(c);
     const body = await parseJson(c, createMemeSchema);
     const template = await loadTemplate(sql, body.templateId, user);
-    return c.json(await createMeme(sql, user, template, body), 201);
+    return c.json(await createMeme(sql, user, template, body, "web"), 201);
   });
 
   app.get("/api/memes/:id", async (c) => {
@@ -58,7 +58,8 @@ export function register(app: ApiApp, sql: Sql): void {
     const { user, id, meme } = await ownerOrAdminMeme(sql, c);
     await sql.begin(async (tx) => {
       const [posted] = await tx`
-        update memes set posted_at = now(), updated_at = now() where id = ${id} and posted_at is null returning id`;
+        update memes set posted_at = now(), posted_via = 'web', updated_at = now()
+        where id = ${id} and posted_at is null returning id`;
       if (posted) await authorUpvote(tx, id, meme.owner_id);
     });
     return c.json(toMeme(await loadMeme(sql, id, user)));

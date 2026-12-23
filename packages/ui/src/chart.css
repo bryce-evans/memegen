@@ -110,38 +110,3 @@
   color: var(--ui-color-text-muted);
   font-variant-numeric: tabular-nums;
 }
-.ui-line-chart-details {
-  grid-column: 1 / -1;
-  margin-top: var(--ui-space-4);
-}
-.ui-line-chart-details > summary {
-  cursor: pointer;
-  width: fit-content;
-  padding: var(--ui-space-2) 0;
-  color: var(--ui-color-link);
-}
-.ui-line-chart-details > summary:focus-visible {
-  outline: 2px solid var(--ui-color-focus-ring);
-  outline-offset: 2px;
-}
-.ui-line-chart-data {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-  gap: var(--ui-space-4);
-  margin: var(--ui-space-3) 0 0;
-  padding: 0;
-  list-style: none;
-  font-variant-numeric: tabular-nums;
-}
-.ui-line-chart-data > li {
-  padding: var(--ui-space-3);
-  border: var(--ui-border-width) solid var(--ui-color-border);
-  border-radius: var(--ui-radius-sm);
-}
-.ui-line-chart-data dl { margin: var(--ui-space-2) 0 0; }
-.ui-line-chart-data dl > div {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--ui-space-3);
-}
-.ui-line-chart-data dd { margin: 0; }

@@ -112,6 +112,8 @@ test("stats use inclusive UTC windows, publication time, exact cutoff and distin
     `${day(today, -7)}T23:59:59.999Z`,
     `${day(today, -29)}T00:00:00Z`,
     `${day(today, -30)}T23:59:59.999Z`,
+    `${day(today, -89)}T00:00:00Z`, // Exactly the 90-day window's UTC boundary.
+    `${day(today, -90)}T23:59:59.999Z`, // Immediately before the 90-day window.
     `${today}T23:59:59.999Z`, // Future even though it has today's UTC date.
     `${day(today, 1)}T00:00:00Z`,
   ];
@@ -123,7 +125,7 @@ test("stats use inclusive UTC windows, publication time, exact cutoff and distin
       await sql`insert into api_analytics_events (kind, happened_at) values (${kind}, ${timestamp})`;
     }
   }
-  for (const offsets of [[0, -1, -6, -7, -29, -30], [-6, -29], [-29, -30], [-30], [1]]) {
+  for (const offsets of [[0, -1, -6, -7, -29, -30], [-6, -29], [-29, -30], [-30], [-89, -90], [-90], [1]]) {
     const userId = randomUUID();
     for (const offset of offsets) {
       await sql`insert into daily_user_logins (date, user_id) values (${day(today, offset)}::date, ${userId})`;
@@ -140,7 +142,8 @@ test("stats use inclusive UTC windows, publication time, exact cutoff and distin
     { id: "day", from: today, to: today, users: 1, uniqueLogins: 1, posts: 1, templates: 1, apiTokensCreated: 1, apiSearches: 1, apiPosts: 1 },
     { id: "week", from: day(today, -6), to: today, users: 3, uniqueLogins: 2, posts: 3, templates: 3, apiTokensCreated: 3, apiSearches: 3, apiPosts: 3 },
     { id: "month", from: day(today, -29), to: today, users: 5, uniqueLogins: 3, posts: 5, templates: 5, apiTokensCreated: 5, apiSearches: 5, apiPosts: 5 },
-    { id: "allTime", from: null, to: today, users: 7, uniqueLogins: 4, posts: 6, templates: 6, apiTokensCreated: 6, apiSearches: 6, apiPosts: 6 },
+    { id: "quarter", from: day(today, -89), to: today, users: 7, uniqueLogins: 5, posts: 7, templates: 7, apiTokensCreated: 7, apiSearches: 7, apiPosts: 7 },
+    { id: "allTime", from: null, to: today, users: 9, uniqueLogins: 6, posts: 8, templates: 8, apiTokensCreated: 8, apiSearches: 8, apiPosts: 8 },
   ]);
   assert.equal(JSON.stringify(report).includes("negativeHScore"), false);
 });
@@ -162,12 +165,11 @@ test("stats retain unlisted variations and historical logins but exclude built-i
     values ('Draft', ${f.template}, ${f.asset}, ${f.asset}, ${owner!.id}) returning id`;
   await sql`insert into daily_user_logins (date, user_id) values (${today}::date, ${owner!.id}), (${day(today, -1)}::date, ${owner!.id})`;
   const report = await get<DeploymentStats>("/api/admin/analytics/summary");
-  assert.deepEqual(report.periods.map(({ users, uniqueLogins, posts, templates }) => ({ users, uniqueLogins, posts, templates })), [
-    { users: 1, uniqueLogins: 1, posts: 1, templates: 2 },
-    { users: 1, uniqueLogins: 1, posts: 1, templates: 2 },
-    { users: 1, uniqueLogins: 1, posts: 1, templates: 2 },
-    { users: 2, uniqueLogins: 1, posts: 1, templates: 2 },
-  ]);
+  for (const { id, users, uniqueLogins, posts, templates } of report.periods) {
+    assert.deepEqual({ users, uniqueLogins, posts, templates }, {
+      users: id === "allTime" ? 2 : 1, uniqueLogins: 1, posts: 1, templates: 2,
+    });
+  }
   for (const path of [
     `/api/memes/${f.meme}`, `/api/memes/${draft!.id}`,
     `/api/templates/${variation!.id}`, `/api/templates/${f.template}`,
@@ -180,10 +182,9 @@ test("stats retain unlisted variations and historical logins but exclude built-i
   const removed = await api.request(`/api/admin/users/${owner!.id}`, { method: "DELETE", headers: { "x-user-id": adminId } });
   assert.equal(removed.status, 204, await removed.clone().text());
   const afterDeletion = await get<DeploymentStats>("/api/admin/analytics/summary");
-  assert.deepEqual(afterDeletion.periods.map(({ users, uniqueLogins, posts, templates }) => ({ users, uniqueLogins, posts, templates })), [
-    { users: 0, uniqueLogins: 1, posts: 0, templates: 0 },
-    { users: 0, uniqueLogins: 1, posts: 0, templates: 0 },
-    { users: 0, uniqueLogins: 1, posts: 0, templates: 0 },
-    { users: 1, uniqueLogins: 1, posts: 0, templates: 0 },
-  ]);
+  for (const { id, users, uniqueLogins, posts, templates } of afterDeletion.periods) {
+    assert.deepEqual({ users, uniqueLogins, posts, templates }, {
+      users: id === "allTime" ? 1 : 0, uniqueLogins: 1, posts: 0, templates: 0,
+    });
+  }
 });

@@ -945,21 +945,51 @@ test("meme update failure preserves its fields and previous tags", async () => {
   });
 });
 
+test("web publication records its channel independently of client fields and preserves it on edits", async () => {
+  const alice = await signIn("alice");
+  const template = await makeTemplate(alice);
+  const created = await call<Meme>("POST", "/api/memes", alice, {
+    title: "Web origin", templateId: template.id, outputAssetId: await upload(alice),
+    layers: [], post: true, visibility: "unlisted", postedVia: "api",
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.postedVia, "web");
+  const edited = await call<Meme>("PATCH", `/api/memes/${created.body.id}`, alice, {
+    title: "Edited", visibility: "public", postedVia: "api",
+  });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.body.postedVia, "web");
+  const saved = (await call<Meme>("GET", `/api/memes/${created.body.id}`, null)).body;
+  assert.equal(saved.postedVia, "web");
+  const gallery = (await call<Page<Meme>>("GET", "/api/gallery", null)).body;
+  assert.equal(gallery.items.find((meme) => meme.id === saved.id)?.postedVia, "web");
+
+  // Historical publications have no reliable channel; posting again must not invent one.
+  await sql`update memes set posted_via = null where id = ${saved.id}`;
+  const historical = await call<Meme>("POST", `/api/memes/${saved.id}/post`, alice);
+  assert.equal(historical.status, 200);
+  assert.equal(historical.body.postedVia, null);
+  assert.equal(historical.body.postedAt, saved.postedAt);
+});
+
 test("failed posting stays a draft and retries with exactly one author vote and posted usage", async () => {
   const alice = await signIn("alice");
   const meme = await makeMeme(alice, { post: false });
+  assert.equal(meme.postedVia, null);
   await rejectingWrites("votes", async () => {
     assert.equal((await call("POST", `/api/memes/${meme.id}/post`, alice)).status, 400);
     const saved = (await call<Meme>("GET", `/api/memes/${meme.id}`, alice)).body;
-    assert.deepEqual([saved.postedAt, saved.upvotes, saved.myVote], [null, 0, 0]);
+    assert.deepEqual([saved.postedAt, saved.postedVia, saved.upvotes, saved.myVote], [null, null, 0, 0]);
     assert.equal((await sql`select template_id from template_uses where meme_id = ${meme.id} and kind = 'posted'`).length, 0);
   });
   const posted = await call<Meme>("POST", `/api/memes/${meme.id}/post`, alice);
   assert.equal(posted.status, 200);
   assert.ok(posted.body.postedAt);
+  assert.equal(posted.body.postedVia, "web");
   assert.deepEqual([posted.body.upvotes, posted.body.myVote], [1, 1]);
   const repeated = await call<Meme>("POST", `/api/memes/${meme.id}/post`, alice);
   assert.equal(repeated.body.postedAt, posted.body.postedAt);
+  assert.equal(repeated.body.postedVia, "web");
   assert.deepEqual([repeated.body.upvotes, repeated.body.myVote], [1, 1]);
   const uses = await sql<{ count: number }[]>`select count(*)::int as count from template_uses where meme_id = ${meme.id} and kind = 'posted'`;
   assert.equal(uses[0]!.count, 1);

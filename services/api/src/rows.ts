@@ -81,6 +81,7 @@ export interface MemeRow {
   panels: PanelSet | null;
   visibility: Visibility;
   posted_at: Date | null;
+  posted_via: Meme["postedVia"];
   created_at: Date;
   updated_at: Date;
   upvotes: number;
@@ -101,7 +102,7 @@ export function memeSelect(sql: Sql | TransactionSql, viewerId: string | null) {
   return sql`
     select m.id, m.title, m.owner_id, u.username as owner_username, m.template_id,
       row_to_json(sa.*) as source_asset, row_to_json(oa.*) as output_asset,
-      m.layers, m.panels, m.visibility, m.posted_at, m.created_at, m.updated_at,
+      m.layers, m.panels, m.visibility, m.posted_at, m.posted_via, m.created_at, m.updated_at,
       m.upvotes, m.downvotes, m.score, coalesce(v.value, 0)::int as my_vote,
       exists (select 1 from favorites f where f.meme_id = m.id and f.user_id = ${viewerId}) as favorited,
       array(select g.slug from meme_tags mt join tags g on g.id = mt.tag_id
@@ -126,6 +127,7 @@ export function toMeme(r: MemeRow): Meme {
     panels: r.panels,
     visibility: r.visibility,
     postedAt: r.posted_at?.toISOString() ?? null,
+    postedVia: r.posted_via,
     createdAt: r.created_at.toISOString(),
     updatedAt: r.updated_at.toISOString(),
     upvotes: r.upvotes,

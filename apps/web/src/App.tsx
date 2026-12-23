@@ -207,7 +207,7 @@ function Root() {
   const { user, error, retry } = useAuth();
   const { pathname } = useLocation();
   // The tab icon is the wordmark's first letter, drawn in the skin's wordmark style.
-  useSkinFavicon(BRAND[0]!);
+  useSkinFavicon(BRAND);
   useStoredDarkMode(user?.id ?? null);
   useBackHotkeys();
   const authError = user && error !== null ? (

@@ -14,7 +14,7 @@ Painted dark-mode downvotes use `#4c73ff`, including votes over image scrims, to
 
 Painted puts Spectrum's token classes (`spectrum spectrum--light spectrum--medium`, or `spectrum--dark` in dark mode) on `<html>` through `Skin.rootClassName`. Its shared Spectrum-based rules live in `painted-base.css`; `painted.css` adds the wash and wordmark. Spectrum is not a separate skin. The font stack prefers Adobe Clean (licensed, never bundled) and falls back to bundled Source Sans 3 (OFL). The wordmark prefers locally installed Radlush Extra Bold (commercial, never bundled) and falls back to bundled Archivo at 900 (OFL).
 
-`useSkinFavicon(letter)` keeps the page favicon in step with the skin: the letter drawn on a canvas in the skin's wordmark style (font, weight, case, color or gradient) over its page background.
+`useSkinFavicon(wordmark)` keeps the page favicon in step with the skin. Pass the full brand name: Painted crops the first letter's ink from the full wordmark's radial gradients and frames it with the same cloud artwork and palette on a transparent background. Canvas preserves the wordmark's locally available/web font; Basic and Google retain their solid letter and page-background icons. Painted also follows the dark palette.
 
 ## Setup
 

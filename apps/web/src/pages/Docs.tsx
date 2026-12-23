@@ -266,7 +266,7 @@ POST /api/post`}</Commands>
           <Panel variant="inset" id="interfaces-slack" className="docs-section" data-testid="docs-section-interfaces-slack">
             <PageHeader level={2} title="Slack" />
             <Text as="ul" className="docs-list">
-              <Text as="li"><strong>Create from Slack:</strong> connect your account with <code>/meme connect</code>, search with <code>/meme Drake</code>, choose a template, and fill its captions.</Text>
+              <Text as="li"><strong>Get started:</strong> run <code>/meme</code>. If no token is saved, a private modal guides you to sign in to Memegen, create a token in <strong>Profile → API Keys → API tokens</strong>, and paste it into that modal—not a channel message. Once connected, use <code>/meme cat</code> to choose a template and fill its captions.</Text>
               <Text as="li"><strong>Publish to your channel:</strong> the bot calls the Meme API’s backend engine and uploads the rendered image, GIF, or video. The Memegen post is public, including when used from a private Slack channel.</Text>
               <Text as="li"><strong>Run separately:</strong> the bot uses Slack Socket Mode with outbound HTTPS/WebSocket access and a running Memegen stack. Other integrations can use the same Meme API.</Text>
             </Text>

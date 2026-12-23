@@ -133,16 +133,16 @@ Example requests, with `MEMEGEN_TOKEN` supplied securely by your environment (ne
 ```sh
 curl --get "$MEMEGEN_URL/api/search" \
   -H "Authorization: Bearer $MEMEGEN_TOKEN" \
-  --data-urlencode 'q=Drake' --data-urlencode 'k=5'
+  --data-urlencode 'q=cat' --data-urlencode 'k=5'
 
 curl --get "$MEMEGEN_URL/api/format" \
   -H "Authorization: Bearer $MEMEGEN_TOKEN" \
-  --data-urlencode 'template=Drake Hotline Bling'
+  --data-urlencode 'template=Serious Cat'
 
 curl "$MEMEGEN_URL/api/post" \
   -H "Authorization: Bearer $MEMEGEN_TOKEN" \
   -H 'Content-Type: application/json' \
-  --data '{"template":"Drake Hotline Bling","texts":["Keeping a browser tab open","Generating memes from Slack"]}'
+  --data '{"template":"Serious Cat","texts":["I am serious about making memes from Slack"]}'
 ```
 
 The included [`bot/`](../bot/) implements Slack account linking, prompt acknowledgements, and file delivery over Socket Mode; see [setup below](#slack-meme-bot). Other integrations must implement their own caller authentication and per-user token association. Rendering is synchronous and can take up to two minutes, so acknowledge interactive requests before rendering. The feedback Slack connector is unrelated.
@@ -165,12 +165,12 @@ The top-level [`bot/`](../bot/) workspace runs one Slack installation using **So
 
 **Connect your account and publish:**
 
-- In Memegen, sign in and create a named token under **Profile → API Keys → API tokens**.
-- In Slack, run `/meme connect` **without arguments**. Enter the Memegen token only in the private modal. Slack receives this modal submission; the bot verifies the token and stores it encrypted, associated with that Slack workspace/user.
-- Run `/meme Drake` (or `/meme <search text>`) to go directly to ordered image cards, five per page. **Tab** moves through the **Use template** buttons in result order; **Enter** on a result opens its caption form. Slack's own modal controls are also in the tab order. Use **Next/Previous** for more results. Bare `/meme` shows usage, not another search screen.
+- In Slack, run **`/meme`**. If you have no saved connection, the bot automatically opens a private setup modal; `/meme <search text>` also opens setup when needed.
+- Follow the modal's link to Memegen and sign in. Open **Profile → API Keys → API tokens**, enter a name such as **Slack bot**, choose **Create token**, then **Copy token**. Return to Slack, paste it only into the modal, and choose **Connect**. Never paste it into a channel message or slash-command text. Slack receives this modal submission; the bot verifies the token and stores it encrypted for that workspace/user.
+- Once connected, run `/meme cat` (or `/meme <search text>`) to go directly to ordered image cards, five per page. **Tab** moves through the **Use template** buttons in result order; **Enter** on a result opens its caption form. Slack's own modal controls are also in the tab order. Use **Next/Previous** for more results. Bare `/meme` shows usage for connected accounts, not another search screen.
 - PNG/JPEG/GIF previews appear privately in the modal, including for localhost installations; other formats or failed preview loads are labelled unavailable but remain selectable. Fill the named caption fields; blank captions remain blank, and the optional title otherwise derives from the captions.
 - **Publish publicly** creates a public Memegen post, then uploads its actual rendered file to the channel. A private Slack channel does **not** make the Memegen post private. The progress modal may be closed; the bot still notifies the original user/channel.
-- `/meme disconnect` forgets your local connection and invalidates unsubmitted sessions. It does not revoke the API token or cancel already accepted publication; delete that token in Memegen to invalidate it everywhere. After replacing a token, connect again. `/meme help` shows usage.
+- `/meme disconnect` forgets your local connection and invalidates unsubmitted sessions. It does not revoke the API token or cancel already accepted publication; delete that token in Memegen to invalidate it everywhere. To replace a saved or revoked token, run `/meme connect` without arguments. `/meme help` shows usage.
 
 **Configuration and operations:**
 
@@ -187,9 +187,11 @@ Runner/environment values take precedence over `bot/.env`. Keep the bot running 
 
 Sessions expire after 15 minutes and disappear on restart; connected credentials persist. SDK logs intentionally omit raw payloads and errors because modal submissions contain tokens. There is no durable job queue or automatic publication retry. If Slack delivery fails after publication, follow the reported existing post link rather than creating a duplicate.
 
+Socket disconnects and connection transport failures (including temporary DNS/network outages) retry automatically with delays of 1, 2, 4, 8, 16, then 30 seconds until connectivity returns. A successful connection resets the delay. Watch for **Slack Socket Mode connected**; connection retries do not replay commands, generation, or uploads. Invalid app credentials still stop the bot and require operator correction. SIGINT/SIGTERM cancel reconnection; an already-running HTTP attempt can take up to its 15-second timeout to settle before exit.
+
 Preview files are uploaded privately, never shared to the channel. The bot deletes its own previews best-effort when you select a template, close the modal, disconnect, let the session expire, or stop the bot gracefully. A crash or Slack deletion failure can leave private preview files behind. Slack may briefly reject newly uploaded images while processing them; the bot waits only on that specific readiness error, without re-uploading or retrying publication.
 
-For a workspace smoke test, invite the bot, connect a test account, and run `/meme Drake`. Confirm actual images load, **Tab** visits template buttons in order, **Enter** opens the selected template's caption form, and **Next/Previous** preserve result order. Nothing is published by searching or selecting. To verify delivery separately, enter distinct captions, explicitly publish, and confirm the rendered **file** appears in the requested channel with the correct captions and working Memegen link. A connected socket or passing local tests alone does not prove display or delivery. If commands are unavailable, confirm the workspace installation and manifest; if file delivery fails, confirm channel membership and `files:write`.
+For a workspace smoke test, invite the bot, connect a test account, and run `/meme cat`. Confirm actual images load, **Tab** visits template buttons in order, **Enter** opens the selected template's caption form, and **Next/Previous** preserve result order. Nothing is published by searching or selecting. To verify delivery separately, enter distinct captions, explicitly publish, and confirm the rendered **file** appears in the requested channel with the correct captions and working Memegen link. A connected socket or passing local tests alone does not prove display or delivery. If commands are unavailable, confirm the workspace installation and manifest; if file delivery fails, confirm channel membership and `files:write`.
 
 
 ### Feedback connector setup

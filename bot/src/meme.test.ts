@@ -115,14 +115,25 @@ function harness(overrides: Partial<MemeOptions["client"]> = {}, previewUpload?:
   return { ...lifecycle, slack, begin, invoke, command, activate, envelope, bindings, views, notifications, acknowledgments, publications, uploads, previewLoads, previewUploads, previewDeletes, selected, searches: () => searches, failUpload: () => { uploadFails = true; } };
 }
 
-test("bare commands return usage without opening a search screen", async (t) => {
+test("a linked account can request usage without reopening token setup or searching", async (t) => {
   const h = harness(); t.after(h.close);
-  await h.command("");
   h.bindings.set("T1:U1", secret);
   await h.command("   ");
   assert.equal(h.views.length, 0);
   assert.equal(h.searches(), 0);
-  assert.equal(h.notifications.filter((text) => text.includes("/meme <search>")).length, 2);
+  assert.equal(h.publications.length, 0);
+});
+
+test("an unlinked search opens private token setup instead of searching or publishing", async (t) => {
+  const h = harness(); t.after(h.close);
+  await h.command("cats");
+  assert.equal(h.views.length, 1);
+  assert.equal(h.views[0]!.callback_id, ids.connect);
+  assert.ok(h.views[0]!.blocks.some(block => block.type === "input" && block.block_id === ids.tokenBlock));
+  assert.equal(h.bindings.size, 0);
+  assert.equal(h.searches(), 0);
+  assert.equal(h.previewUploads.length, 0);
+  assert.equal(h.publications.length, 0);
 });
 
 test("a query opens a loading modal before searching and directly displays private image cards", async (t) => {
@@ -131,11 +142,11 @@ test("a query opens a loading modal before searching and directly displays priva
   let request: { token: string; query: string; limit: number | undefined } | undefined;
   const h = harness({ search: async (token, query, limit) => { request = { token, query, limit }; started.resolve(); return results.promise; } }); t.after(h.close);
   h.bindings.set("T1:U1", secret);
-  const loading = h.command("Drake");
+  const loading = h.command("cat");
   await started.promise;
   assert.equal(h.views[0]!.callback_id, ids.status);
   assert.equal(h.views[0]!.submit, undefined);
-  assert.deepEqual(request, { token: secret, query: "Drake", limit: 10 });
+  assert.deepEqual(request, { token: secret, query: "cat", limit: 10 });
   results.resolve([template]);
   await loading;
   const view = h.views.at(-1)!;
@@ -341,9 +352,10 @@ for (const unsupported of [true, false]) {
   });
 }
 
-test("unconnected and foreign requests cannot search or publish; token slash text is never echoed", async (t) => {
+test("foreign requests cannot open setup or search; token slash text is never echoed", async (t) => {
   const h = harness(); t.after(h.close);
-  await h.command("cats");
+  await h.command("", "U2", "T2");
+  await h.command("cats", "U2", "T2");
   await h.command("connect", "U2", "T2");
   await h.command(`connect ${secret}`);
   await h.command(secret);
@@ -353,10 +365,12 @@ test("unconnected and foreign requests cannot search or publish; token slash tex
   assert.ok(!JSON.stringify(h.notifications).includes(secret));
 });
 
-test("connection binds only its owner after verification and never returns the token", async (t) => {
+test("bare /meme links only its owner after verification, then subsequent queries search without setup", async (t) => {
   const verify = deferred<void>();
   const h = harness({ verify: () => verify.promise }); t.after(h.close);
-  await h.command("connect");
+  await h.command("");
+  assert.equal(h.views[0]!.callback_id, ids.connect);
+  assert.equal(h.searches(), 0);
   const id = h.views[0]!.private_metadata!;
   const values = { [ids.tokenBlock]: { [ids.token]: { value: secret } } };
   await h.invoke(ids.connect, h.envelope(id, "U2", "T1", values));
@@ -368,6 +382,10 @@ test("connection binds only its owner after verification and never returns the t
   assert.equal(h.bindings.get("T1:U1"), secret);
   assert.equal(h.bindings.has("T1:U2"), false);
   assert.ok(!JSON.stringify([h.views, h.notifications, h.acknowledgments]).includes(secret));
+  await h.command("cats");
+  assert.equal(h.views.at(-1)!.callback_id, ids.search);
+  assert.equal(h.searches(), 1);
+  assert.equal(h.publications.length, 0);
 });
 
 test("disconnect wins over in-flight connection verification", async (t) => {

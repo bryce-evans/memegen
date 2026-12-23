@@ -1,5 +1,6 @@
 import { App, LogLevel, SocketModeReceiver, type Logger } from "@slack/bolt";
 import { botConfig, type BotConfig } from "./config.ts";
+import { runSocketMode } from "./connection.ts";
 import { MemegenClient } from "./memegen.ts";
 import { registerMeme } from "./meme.ts";
 import { TokenVault } from "./vault.ts";
@@ -30,6 +31,9 @@ const receiver = new SocketModeReceiver({
   appToken: config.appToken,
   logger,
   logLevel: LogLevel.WARN,
+  // SDK reconnect callbacks rethrow exhausted transport errors outside app.error().
+  // Own the connection lifecycle instead; request retries remain disabled.
+  autoReconnectEnabled: false,
   installerOptions: { clientOptions: { timeout: 15_000, retryConfig: { retries: 0 } } },
 });
 const app = new App({
@@ -46,17 +50,10 @@ receiver.client.on("disconnected", () => console.log("Slack Socket Mode disconne
 
 let vault: TokenVault | undefined;
 let interactions: ReturnType<typeof registerMeme> | undefined;
-let stopping = false;
-async function stop(): Promise<void> {
-  if (stopping) return;
-  stopping = true;
-  try { await app.stop(); }
-  catch { logger.error(); }
-  finally {
-    await interactions?.close();
-    vault?.close();
-  }
-}
+const shutdown = new AbortController();
+const stop = (): void => { shutdown.abort(); };
+process.once("SIGINT", stop);
+process.once("SIGTERM", stop);
 
 try {
   await app.init();
@@ -69,11 +66,18 @@ try {
     client: new MemegenClient(config.memegenUrl, config.maxMediaBytes),
     vault,
   });
-  process.once("SIGINT", () => { void stop(); });
-  process.once("SIGTERM", () => { void stop(); });
-  await app.start();
+  await runSocketMode(receiver.client, shutdown.signal, () => {
+    console.warn("Slack connection unavailable; retrying with backoff. Pending interactions are not replayed.");
+  });
 } catch {
-  console.error("Bot startup failed. Check bot/.env, vault access, Slack installation and Socket Mode settings.");
-  await stop();
-  process.exitCode = 1;
+  if (!shutdown.signal.aborted) {
+    console.error("Bot stopped. Check connectivity, bot/.env, vault access, Slack installation and Socket Mode settings.");
+    process.exitCode = 1;
+  }
+} finally {
+  process.removeListener("SIGINT", stop);
+  process.removeListener("SIGTERM", stop);
+  try { await interactions?.close(); }
+  catch { logger.error(); process.exitCode = 1; }
+  finally { vault?.close(); }
 }

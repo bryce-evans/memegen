@@ -153,7 +153,7 @@ export function registerMeme(app: App, options: MemeOptions): { close(): Promise
         return;
       }
       if (text === "help") {
-        await say("/meme <search> — choose an image template and publish a public Memegen post to this channel. /meme connect — privately link your own API token. /meme disconnect — forget your local connection. Invite the bot to the target channel first. " + guidance);
+        await say("/meme — get started, with private token setup if needed. /meme <search> — choose an image template and publish a public Memegen post to this channel. /meme connect — link or replace your API token. /meme disconnect — forget your local connection. Invite the bot to the target channel first. " + guidance);
         return;
       }
       if (text === "disconnect") {
@@ -162,13 +162,13 @@ export function registerMeme(app: App, options: MemeOptions): { close(): Promise
         await say("Your local Memegen connection and pending editable sessions were removed. This does not revoke your Memegen token or cancel already accepted posts. Revoke the token in Profile → API Keys if needed.");
         return;
       }
-      if (!text) { await say("Use /meme <search> to see image templates, for example /meme Drake. Use /meme help for connection and publishing help."); return; }
-      if (text !== "connect" && !vault.get(teamId, command.user_id)) { await say(guidance); return; }
       if (text.length > 200) { await say("Template searches must be 200 characters or fewer."); return; }
+      const needsConnection = text === "connect" || !vault.get(teamId, command.user_id);
+      if (!text && !needsConnection) { await say("Use /meme <search> to see image templates, for example /meme cat. Use /meme help for connection and publishing help."); return; }
       prune();
       if (sessions.size >= maxSessions) { await say("The bot has too many open sessions. Close an unused modal or try again later."); return; }
       const session: Session = {
-        id: randomUUID(), user: command.user_id, channel: command.channel_id, phase: text === "connect" ? "connect" : "searching",
+        id: randomUUID(), user: command.user_id, channel: command.channel_id, phase: needsConnection ? "connect" : "searching",
         expires: Date.now() + ttl, closed: false, query: text, results: [], choices: new Map(), pages: new Map(),
       };
       sessions.set(session.id, session);
@@ -255,7 +255,7 @@ export function registerMeme(app: App, options: MemeOptions): { close(): Promise
       if (!current(session)) return;
       vault.set(teamId, session.user, token);
       invalidateEditable(session.user, session);
-      await finish(client, session, "Your Memegen account is connected. Run /meme with a search to choose a template. Browser logout will not disconnect this durable connection.");
+      await finish(client, session, "Your Memegen account is connected. Try /meme cat to choose a template, or replace cat with your own search. You do not need to paste your token again; browser logout will not disconnect this account.");
     } catch (error) { if (current(session)) await finish(client, session, failure(error)); }
   });
 

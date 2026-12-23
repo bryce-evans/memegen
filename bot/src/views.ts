@@ -20,9 +20,11 @@ export function connectView(id: string, memegenUrl: string): ModalView {
   const view = base(id, ids.connect, "Connect Memegen");
   view.submit = plain("Connect");
   view.blocks = [
-    { type: "section", text: plain(`Sign in at ${memegenUrl}, then open Profile → API Keys and create or copy your durable token. Browser logout does not disconnect this bot.`) },
-    { type: "section", text: plain("This private modal sends your token through Slack to this bot. It is stored encrypted locally, never posted to a channel. Only enter it here, never in slash-command text.") },
-    { type: "input", block_id: ids.tokenBlock, label: plain("Memegen API token"), element: { type: "plain_text_input", action_id: ids.token, max_length: 256 } },
+    { type: "section", text: { type: "mrkdwn", text: `*1. Sign in to Memegen*\n<${escapeMrkdwn(memegenUrl)}|Open Memegen> and sign in. Keep this Slack window open while you get your token.` } },
+    { type: "section", text: { type: "mrkdwn", text: "*2. Create an API token*\nGo to *Profile → API Keys → API tokens*. Enter a name such as *Slack bot*, choose *Create token*, then *Copy token*. The token is shown only once." } },
+    { type: "section", text: { type: "mrkdwn", text: "*3. Connect your account*\nPaste your token below, then choose *Connect*. You only need to do this once unless you replace or revoke the token." } },
+    { type: "context", elements: [plain("This private modal sends your token through Slack to the bot, which stores it encrypted. Never paste it into a channel message or slash-command text.")] },
+    { type: "input", block_id: ids.tokenBlock, label: plain("Memegen API token"), element: { type: "plain_text_input", action_id: ids.token, placeholder: plain("Paste your mg_… token here"), max_length: 256 } },
   ];
   return view;
 }

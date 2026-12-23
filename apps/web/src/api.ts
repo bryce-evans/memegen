@@ -5,6 +5,8 @@ import type {
   AiImageFields,
   Asset,
   AuthConfig,
+  ApiAccessIssued,
+  ApiAccessStatus,
   Comment,
   CreateMemeInput,
   CreateStickerInput,
@@ -140,6 +142,10 @@ export async function request<T>(url: string, opts: RequestOptions = {}): Promis
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
+
+export const getApiAccess = () => request<ApiAccessStatus>("/api/me/api-access", { cache: "no-store" });
+export const createApiAccess = (name: string) => request<ApiAccessIssued>("/api/me/api-access", { method: "POST", json: { name }, cache: "no-store" });
+export const deleteApiAccess = (id: string) => request<void>(`/api/me/api-access/${id}`, { method: "DELETE", cache: "no-store" });
 
 function qs(params: Record<string, string | number | null | undefined>): string {
   const sp = new URLSearchParams();

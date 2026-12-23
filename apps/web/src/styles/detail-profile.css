@@ -143,3 +143,30 @@
     grid-column: 2 / 4;
   }
 }
+
+.api-access-content {
+  max-width: 42rem;
+}
+.api-access-create {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--ui-space-3);
+}
+.api-access-create .ui-field {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.api-access-secret {
+  padding: var(--ui-space-4);
+  border: var(--ui-border-width) solid var(--ui-color-border);
+  border-radius: var(--ui-radius-sm);
+}
+.api-access-row {
+  padding: var(--ui-space-3) 0;
+  border-top: var(--ui-border-width) solid var(--ui-color-border);
+}
+.api-access-token-info {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

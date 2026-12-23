@@ -73,3 +73,40 @@ for (const mode of ["prod", "dev"] as const) {
     }
   });
 }
+
+test("web proxy never forwards internal storage requests, including normalized paths", async () => {
+  const output = execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import { once } from 'node:events';
+    import { createServer, request } from 'node:http';
+    let upstreamCalls = 0;
+    const upstream = createServer((req, res) => { upstreamCalls++; res.end('public storage'); });
+    upstream.listen(0, '127.0.0.1');
+    await once(upstream, 'listening');
+    process.env.STORAGE_URL = 'http://127.0.0.1:' + upstream.address().port;
+    // Import after selecting the ephemeral upstream: this module captures URLs at load time.
+    const { createWebServer } = await import('./scripts/serve-web.ts');
+    const server = createWebServer();
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const paths = ['/storage/internal/rendered/owner', '/storage/%69nternal/rendered/owner',
+      '/storage/assets/../internal/rendered/owner', '/storage/assets%2f..%2finternal/rendered/owner'];
+    const results = [];
+    try {
+      for (const path of [...paths, '/storage/assets/public/content']) {
+        const { promise, resolve, reject } = Promise.withResolvers();
+        const req = request({ hostname: '127.0.0.1', port: server.address().port, path, method: 'POST' }, (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode));
+        });
+        req.on('error', reject);
+        req.end();
+        results.push(await promise);
+      }
+      console.log(JSON.stringify({ results, upstreamCalls }));
+    } finally {
+      server.close();
+      upstream.close();
+    }
+  `], { encoding: "utf8", env: { ...process.env, MODE: "dev" } });
+  assert.deepEqual(JSON.parse(output), { results: [404, 404, 404, 404, 200], upstreamCalls: 1 });
+});

@@ -1,11 +1,19 @@
 import { posix } from "node:path";
 
-/** Match the docs route after ordinary URL decoding, including encoded slashes and dot segments. */
-export function isDocsPath(url: string): boolean {
+/** Decode before normalization so encoded slashes and dot segments share the same boundary. */
+function normalizedPath(url: string): string {
   try {
-    const path = decodeURIComponent(new URL(url, "http://localhost").pathname).replaceAll("\\", "/");
-    return /^\/docs\/?$/i.test(posix.normalize(path));
+    return posix.normalize(decodeURIComponent(new URL(url, "http://localhost").pathname).replaceAll("\\", "/"));
   } catch {
-    return false;
+    return "";
   }
+}
+
+export function isDocsPath(url: string): boolean {
+  return /^\/docs\/?$/i.test(normalizedPath(url));
+}
+
+/** Internal storage writes are service-to-service, never public web proxy routes. */
+export function isInternalPath(url: string): boolean {
+  return /^\/(?:storage\/)?internal(?:\/|$)/i.test(normalizedPath(url));
 }

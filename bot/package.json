@@ -1,0 +1,19 @@
+{
+  "name": "@memegen/bot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.ts"
+  },
+  "dependencies": {
+    "@memegen/shared": "workspace:*",
+    "@slack/bolt": "^5.2.1",
+    "@slack/types": "^3.5.0",
+    "@slack/web-api": "^8.9.0",
+    "undici": "^7.28.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0"
+  }
+}

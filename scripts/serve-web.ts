@@ -10,7 +10,7 @@ import { createServer, request as httpRequest, type IncomingMessage, type Server
 import { extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "@memegen/server-kit";
-import { isDocsPath } from "./web-routes.ts";
+import { isDocsPath, isInternalPath } from "./web-routes.ts";
 
 const DIST = fileURLToPath(new URL("../apps/web/dist/", import.meta.url));
 const PORT = Number(process.env.WEB_PORT ?? 8080);
@@ -79,7 +79,7 @@ async function serveStatic(res: ServerResponse, urlPath: string, dist: string): 
 export function createWebServer(dist = DIST) {
   return createServer((req, res) => {
     const url = req.url ?? "/";
-    if (process.env.MODE !== "dev" && isDocsPath(url)) {
+    if (isInternalPath(url) || (process.env.MODE !== "dev" && isDocsPath(url))) {
       res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }).end("not found");
       return;
     }

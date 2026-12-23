@@ -13,6 +13,7 @@ const modules = [
   { name: "api", path: "services/api", allows: ["server-kit", "shared"] },
   { name: "search", path: "services/search", allows: ["server-kit", "shared"] },
   { name: "web", path: "apps/web", allows: ["ui", "render", "shared"] },
+  { name: "bot", path: "bot", allows: ["shared"] },
 ];
 const root = resolve(import.meta.dirname, "..");
 const browserModules = new Set(["shared", "render", "ui", "web"]);

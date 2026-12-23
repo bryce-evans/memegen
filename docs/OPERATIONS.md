@@ -5,6 +5,8 @@ Start with [DEV_SETUP.md](../DEV_SETUP.md) for a local server. Run commands belo
 - [Admin access](#admin-access)
 - [Commands](#commands) and [configuration](#configs)
 - [Production deployment](#deployment-setup) and [feedback delivery](#feedback-connector-setup)
+- [Meme API and Slack integrations](#meme-api-and-slack-integrations)
+- [Slack `/meme` bot](#slack-meme-bot)
 - [Seeding](#seeding) and [backups](#snapshots)
 - [Intro-video production](#intro-video)
 - [Fonts and licensing](#fonts-and-licensing)
@@ -53,6 +55,7 @@ Everything runs through `./run.sh <config> <command>`:
 | `test` / `e2e` | unit/integration tests / Playwright browser tests *(dev only)* |
 | `config` | print configured keys, secrets and database URL credentials masked |
 | `deployment [--options]` | validate local deployment settings, or show connector choices and setup links; no connector network calls or secret output |
+| `bot init` / `bot` | create private Slack configuration / run the independent Socket Mode `/meme` bot |
 | `library duplicates` | index seeded template images/GIFs with CLIP and report very close duplicate candidates; requires storage |
 
 ## Configs
@@ -71,7 +74,7 @@ Main keys (see `config/dev.env` and `config/prod.env.example` for all of them):
 - `WEB_PORT`, `API_PORT`, `STORAGE_PORT`: the web app proxies `/api` and `/storage` to these. Set `API_URL`/`STORAGE_URL` only when the services run on other hosts.
 - `STORAGE_PROVIDER`: `local` (files in `.data/storage`) or `s3` (`S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT`, …).
 - `MAX_*`: upload caps. Defaults are 20 MB per file. Longest edge: images 4096 px, GIFs 1024 px, videos 1920 px. Frames: GIFs 500, videos 1800.
-- `INTERNAL_TOKEN`: guards the API's `/internal/*` routes.
+- `INTERNAL_TOKEN`: guards internal API/search routes and storage's rendered-media upload. API and storage must share the same nonempty value for API generation.
 - `FEEDBACK_PROVIDER`: `email`, `slack`, or `webhook`; required in production. `disabled` is allowed only in development. See [Feedback connector setup](#feedback-connector-setup).
 - `INTRO`: the sign-in page's intro, baked into the web build. `basic` (default) shows the card alone; `party` explodes memes, confetti, and streamers out from behind it; `nyan` flies nyan cat in a straight line from the bottom right, behind the card, and out of its top-left corner, leaving its rainbow behind.
 - `OPENAI_IMAGE_MODEL` (default `gpt-image-2`), `GEMINI_IMAGE_MODEL` (default `gemini-nano-banana-2.1`): default models for the Image Generator. `OPENAI_TEXT_MODEL` (default `gpt-5-mini`), `GEMINI_TEXT_MODEL` (default `gemini-2.5-flash`), `ANTHROPIC_TEXT_MODEL` (default `claude-haiku-5-5`): default models for the Agent Provider. Users may name their own models instead. Users bring their own API keys, so the server needs none. `OPENAI_BASE_URL`/`GEMINI_BASE_URL`/`ANTHROPIC_BASE_URL` point at a proxy or gateway.
@@ -98,13 +101,96 @@ chmod 600 config/prod.env
 | PostgreSQL | Dedicated database, `DATABASE_URL`, and backups. |
 | Identity | `AUTH_MODE=oidc`; confidential OIDC web client, issuer URL, client ID, and secret. Register **exactly** `PUBLIC_ORIGIN/api/auth/callback` as its redirect URI and enable `openid`. Configure allowed users/groups and MFA at the provider. |
 | Media | `STORAGE_PROVIDER=s3` with bucket and AWS role/default credentials or both explicit S3 credentials; optional endpoint for R2/MinIO. Alternatively, `local` with `LOCAL_STORAGE_DIR` on a durable, backed-up volume. |
-| Public HTTPS | Set `PUBLIC_ORIGIN`; terminate TLS at a reverse proxy to `WEB_PORT`. Preserve Cookie, Set-Cookie, and Origin headers. Keep API, storage, and search ports private. |
+| Public HTTPS | Set `PUBLIC_ORIGIN`; terminate TLS at a reverse proxy to `WEB_PORT`. Preserve Cookie, Set-Cookie, Origin, and Authorization headers. Keep API, storage, and search ports private. |
 | Internal services | Generate `INTERNAL_TOKEN` with `openssl rand -hex 32`; production requires at least 32 characters. |
+| API rendering | Install Google Chrome with `bunx playwright install chrome` on the API host; retain Bun on `PATH` and enable Chrome's OS sandbox. Linux may require `bunx playwright install --with-deps chrome`. Do not disable the sandbox to run as root. |
 | Feedback/reports | Choose `FEEDBACK_PROVIDER=email`, `slack`, or `webhook`; configure and verify a destination before opening access. |
 | Semantic search — optional | `SEARCH_ENABLED=true` runs the local CLIP/FAISS sidecar; persist its model/cache directory. The template defaults to false. Name/tag search still works. |
 | AI — optional | Users supply OpenAI/Gemini/Anthropic keys in their profiles; no deployment-wide AI secret is required. |
 
 `deployment` is a **local configuration preflight**, not a connection or credential test. `setup` and `start` also enforce it. After configuring real services, verify SSO login/logout, an upload, feedback receipt, and backup/restore before opening access. OIDC discovery failures stop the services rather than enabling dev login. Logout ends the local app session, not the provider's SSO session.
+
+### Meme API and Slack integrations
+
+Sign in on the app, open **Profile → API Keys → API tokens**, enter a name, and choose **Create token**. Copy the once-shown token into your integration's secret store, then choose **Done**. It is not an AI-provider key or a Slack bot token. You can create separate named tokens for each integration; **Delete** and its confirmation invalidate only the selected token. To replace a token, create another, update your integration, then delete the old one. Signing out or letting the browser session expire does not revoke tokens. Management requires browser authentication and the exact configured Origin.
+
+These three endpoints require `Authorization: Bearer YOUR_TOKEN`; browser cookies alone are insufficient:
+
+| Endpoint | Request | Response |
+|---|---|---|
+| `GET /api/search` | `q`: raw search text, 1–200 characters; `k`: 1–48, default 10 | `{items: [{id, name, kind, imageUrl, variations}]}` in the app's search order |
+| `GET /api/format` | `template`: exact name, case-insensitive; optional `templateId` | `{template, boxes: [{index, id, name, text}]}` in replacement order |
+| `POST /api/post` | JSON `{template, texts: string[], title?, templateId?}` | HTTP 201, `{meme, url, imageUrl}` with a public post and absolute share/media URLs |
+
+Names and IDs come from search, including its variations. A duplicate name returns 409; send its matching `templateId` to disambiguate. Unknown/ineligible templates return 404. Search and name lookup include public templates plus your own unlisted ones.
+
+`texts[0]` replaces the first format box, and so on. Extra strings are ignored, missing strings become `""`, and used captions are capped at 2,000 characters. Image layers are not caption slots. Multi-panel templates expose their default panel captions; templates with no text return an empty box list and never gain boxes. Layout, typography, timing, and images are preserved. Unknown POST fields (including layers, uploads, and output assets) are rejected. The JSON request cap is 512 KiB.
+
+`title` is optional but must be nonblank when supplied. Without it, the API joins assigned nonblank captions with ` / `, or uses the template name if every caption is empty, capped at 200 characters. All integration posts are public. `imageUrl` can point to PNG/JPEG, GIF, or MP4. No upload or template-editing operation is exposed to integration tokens.
+
+Example requests, with `MEMEGEN_TOKEN` supplied securely by your environment (never paste a real token into source or a Slack message):
+
+```sh
+curl --get "$MEMEGEN_URL/api/search" \
+  -H "Authorization: Bearer $MEMEGEN_TOKEN" \
+  --data-urlencode 'q=Drake' --data-urlencode 'k=5'
+
+curl --get "$MEMEGEN_URL/api/format" \
+  -H "Authorization: Bearer $MEMEGEN_TOKEN" \
+  --data-urlencode 'template=Drake Hotline Bling'
+
+curl "$MEMEGEN_URL/api/post" \
+  -H "Authorization: Bearer $MEMEGEN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data '{"template":"Drake Hotline Bling","texts":["Keeping a browser tab open","Generating memes from Slack"]}'
+```
+
+The included [`bot/`](../bot/) implements Slack account linking, prompt acknowledgements, and file delivery over Socket Mode; see [setup below](#slack-meme-bot). Other integrations must implement their own caller authentication and per-user token association. Rendering is synchronous and can take up to two minutes, so acknowledge interactive requests before rendering. The feedback Slack connector is unrelated.
+
+Run `setup`/`migrate` to apply migrations through 025 and install updated dependencies. Existing tokens remain valid and appear as **Existing token**. The API host needs Bun, Google Chrome with sandbox support, and a reachable `STORAGE_URL` (defaults to local storage port). Matching `INTERNAL_TOKEN` values authorize the private rendered-output handoff; public bearer credentials cannot call it. The same storage sniffing, ownership, and media caps apply. Stored fonts render consistently; system font fallback depends on fonts installed on the API host.
+
+The API admits two concurrent render jobs per process and returns 503 when busy or when its browser is unavailable. Storage failures return 502, invalid/over-limit rendered media return 413/422, and expired render deadlines return 504. There is no queue or automatic retry. A lost response after publication can leave a successful post; blindly retrying can create duplicates.
+
+### Slack `/meme` bot
+
+The top-level [`bot/`](../bot/) workspace runs one Slack installation using **Socket Mode**. It needs outbound HTTPS/WebSocket access, not a public webhook, signing-secret endpoint, or tunnel. Keep the normal Memegen stack running separately; the bot calls its integration API and uploads the resulting image, GIF, or video into the originating Slack channel.
+
+**Create and install the Slack app:**
+
+1. Run `./run.sh config/dev.env bot init`. This creates gitignored `bot/.env` with mode `0600` and a random `BOT_TOKEN_KEY`; rerunning it never overwrites an existing file.
+2. At [Slack apps](https://api.slack.com/apps), choose **Create an App → Paste a manifest** (older UI: **From a manifest**). Paste [`bot/manifest.yaml`](../bot/manifest.yaml), select your workspace, and create the app.
+3. Under **Basic Information → App-Level Tokens**, generate a token named `memegen-socket-mode` with only `connections:write`. Save its `xapp-…` value as `SLACK_APP_TOKEN` in `bot/.env`.
+4. Choose **Install App**, authorize the three manifest bot scopes (`commands`, `chat:write`, `files:write`), and save the **Bot User OAuth Token**, `xoxb-…`, as `SLACK_BOT_TOKEN`. Both tokens must belong to this same app/workspace. Do not paste credentials into chat or commit them.
+5. Run `./run.sh config/dev.env bot`. Wait for **Slack Socket Mode connected**, then invite `@Memegen` into the target Slack channel.
+
+**Connect your account and publish:**
+
+- In Memegen, sign in and create a named token under **Profile → API Keys → API tokens**.
+- In Slack, run `/meme connect` **without arguments**. Enter the Memegen token only in the private modal. Slack receives this modal submission; the bot verifies the token and stores it encrypted, associated with that Slack workspace/user.
+- Run `/meme Drake` (or `/meme <search text>`) to go directly to ordered image cards, five per page. **Tab** moves through the **Use template** buttons in result order; **Enter** on a result opens its caption form. Slack's own modal controls are also in the tab order. Use **Next/Previous** for more results. Bare `/meme` shows usage, not another search screen.
+- PNG/JPEG/GIF previews appear privately in the modal, including for localhost installations; other formats or failed preview loads are labelled unavailable but remain selectable. Fill the named caption fields; blank captions remain blank, and the optional title otherwise derives from the captions.
+- **Publish publicly** creates a public Memegen post, then uploads its actual rendered file to the channel. A private Slack channel does **not** make the Memegen post private. The progress modal may be closed; the bot still notifies the original user/channel.
+- `/meme disconnect` forgets your local connection and invalidates unsubmitted sessions. It does not revoke the API token or cancel already accepted publication; delete that token in Memegen to invalidate it everywhere. After replacing a token, connect again. `/meme help` shows usage.
+
+**Configuration and operations:**
+
+| Setting | Meaning |
+|---|---|
+| `SLACK_APP_TOKEN` | App-level Socket Mode token with `connections:write` |
+| `SLACK_BOT_TOKEN` | Workspace-installed bot token with the three manifest bot scopes |
+| `BOT_TOKEN_KEY` | 32 random bytes encoded as 64 hexadecimal characters; generated by `bot init` |
+| `MEMEGEN_URL` | Public Memegen origin; defaults to `PUBLIC_ORIGIN`, or local `WEB_PORT` in development. HTTPS required except loopback HTTP with `MODE=dev`. |
+| `BOT_DATA_DIR` | Durable private vault directory, default `.data/slack-bot` |
+| `MAX_UPLOAD_BYTES` | Maximum downloaded/uploaded file size; same runner setting as Memegen, 20 MiB by default |
+
+Runner/environment values take precedence over `bot/.env`. Keep the bot running as a separate supervised process in deployment, using the deployment's securely managed configuration. No browser or database credentials are needed by the bot itself. Its SQLite vault and encryption key require a separate secure backup; application snapshots do not include them. Preserve both across restarts. Losing the key cannot be repaired by generating a new key for the existing vault.
+
+Sessions expire after 15 minutes and disappear on restart; connected credentials persist. SDK logs intentionally omit raw payloads and errors because modal submissions contain tokens. There is no durable job queue or automatic publication retry. If Slack delivery fails after publication, follow the reported existing post link rather than creating a duplicate.
+
+Preview files are uploaded privately, never shared to the channel. The bot deletes its own previews best-effort when you select a template, close the modal, disconnect, let the session expire, or stop the bot gracefully. A crash or Slack deletion failure can leave private preview files behind. Slack may briefly reject newly uploaded images while processing them; the bot waits only on that specific readiness error, without re-uploading or retrying publication.
+
+For a workspace smoke test, invite the bot, connect a test account, and run `/meme Drake`. Confirm actual images load, **Tab** visits template buttons in order, **Enter** opens the selected template's caption form, and **Next/Previous** preserve result order. Nothing is published by searching or selecting. To verify delivery separately, enter distinct captions, explicitly publish, and confirm the rendered **file** appears in the requested channel with the correct captions and working Memegen link. A connected socket or passing local tests alone does not prove display or delivery. If commands are unavailable, confirm the workspace installation and manifest; if file delivery fails, confirm channel membership and `files:write`.
+
 
 ### Feedback connector setup
 
@@ -135,7 +221,7 @@ FROM users WHERE lower(username) = lower('EXISTING_USERNAME')
 RETURNING user_id;
 ```
 
-Confirm exactly one row was returned. A mapping conflict requires investigation; do not overwrite an existing identity by matching names or emails. Admins require the same identity verification before linking. To revoke all app sessions for a user, delete their rows from `auth_sessions`; changing `users.is_admin` takes effect on the next request. Snapshot restores also restore sessions, so invalidate session/login-transaction rows when restoring into another deployment.
+Confirm exactly one row was returned. A mapping conflict requires investigation; do not overwrite an existing identity by matching names or emails. Admins require the same identity verification before linking. To revoke all app sessions for a user, delete their rows from `auth_sessions`; changing `users.is_admin` takes effect on the next request. Integration access is separate: delete all of that user's `api_access` rows to revoke it too. Snapshot restores restore sessions and integration-token hashes, so invalidate session/login-transaction and `api_access` rows when restoring into another deployment.
 
 ## Seeding
 

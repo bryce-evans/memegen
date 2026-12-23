@@ -13,6 +13,8 @@ Install these before starting:
 
 For video export, use a Chromium-based browser, Safari 17+, or Firefox 130+ with WebCodecs. Images and GIFs work in any browser. Tests and intro-video production also need `ffmpeg` and `ffprobe`.
 
+API generation runs the same renderer in **Google Chrome** on the API host, installed with `bunx playwright install chrome`. It requires Bun on `PATH`, working Chrome sandbox support, storage access, and matching nonempty `INTERNAL_TOKEN` settings. Plain Playwright Chromium lacks the codecs needed for video generation. Create a named token in Profile → API Keys → API tokens; see the [integration guide](docs/OPERATIONS.md#meme-api-and-slack-integrations).
+
 ## 1. Clone the repository
 
 ```sh
@@ -72,7 +74,7 @@ Semantic template search is enabled by default and downloads a roughly **600 MB*
 ```sh
 ./run.sh config/dev.env setup             # dependencies, databases, migrations
 ./run.sh config/dev.env library download  # pinned template originals and fonts
-bunx playwright install chromium          # used to build panel templates and sample memes
+bunx playwright install chromium chrome   # seed renderer, API generation, browser tests
 ./run.sh config/dev.env seed              # templates and sample community content
 ```
 
@@ -95,6 +97,17 @@ Bun manages workspace dependencies; the project runner launches the Node.js serv
 The runner starts web (`5173`), API (`4000`), storage (`4001`), and optional search (`4002`). Keep the terminal running; press **Ctrl+C** to stop. For a subsequent session, start Postgres and run the same `dev` command—no reseed is needed.
 
 Open **http://localhost:5173/docs** for the in-app setup/configuration guide; it is readable before sign-in. Admins can also choose **Profile → Admin → Docs**, or follow setting labels on **Status** directly to the relevant section. This guide and its navigation are available only in dev mode; production returns 404 for `/docs`.
+
+### Optional: test Slack `/meme`
+
+Keep the development server running, then initialize the separate bot:
+
+```sh
+./run.sh config/dev.env bot init
+```
+
+Create/install the Slack app from [`bot/manifest.yaml`](bot/manifest.yaml), save its app/bot tokens in the private `bot/.env`, then run `./run.sh config/dev.env bot` in another terminal. Follow the [workspace setup and smoke test](docs/OPERATIONS.md#slack-meme-bot). Socket Mode works with localhost without exposing the development server. Links to localhost work only on this machine, but uploaded Slack files are visible to channel members.
+
 
 ## Common setup problems
 

@@ -19,6 +19,7 @@
 #   e2e      Playwright browser tests (dev only)
 #   config   print configured values (secrets masked)
 #   deployment [--options]   validate deployment config, or show connector choices and setup links
+#   bot [init]   run the Slack /meme bot, or create its private bot/.env
 #
 # Examples:
 #   ./run.sh config/dev.env setup && ./run.sh config/dev.env seed && ./run.sh config/dev.env dev
@@ -218,6 +219,13 @@ case "$COMMAND" in
     node scripts/deployment.ts
     bun run build
     exec node scripts/run.ts --prod
+    ;;
+  bot)
+    case "${1:-}" in
+      "") exec node --env-file-if-exists=bot/.env bot/src/server.ts ;;
+      init) exec node bot/src/init.ts ;;
+      *) die "usage: ./run.sh <config> bot [init]" ;;
+    esac
     ;;
   test)
     dev_only

@@ -14,6 +14,7 @@ A self-hosted editor and community for image, GIF, and video memes. Start with a
 - **Quick captions, no API key.** Edit a template's captions in Quick Creator, preview immediately, and download without a title. Publish with a title or continue in the full editor.
 - **A full visual editor.** Add text, images, and stickers. Move, resize, and rotate layers; customize fonts, colors, and outlines.
 - **Optional AI assistance.** Select Quick Creator's AI tab to write captions and change the background image with one prompt, then refine in Quick or open Full editor. Bring your own provider keys—ordinary editing needs none.
+- **Slack `/meme` and a bot-friendly API.** The included [`bot/`](bot/) searches templates, prompts for captions, and uploads the result to your Slack channel. Each person connects their own Memegen account. No open browser tab or public bot webhook required. [Setup and integration guide](docs/OPERATIONS.md#slack-meme-bot).
 
 ## Beyond a single image
 
@@ -23,7 +24,7 @@ A self-hosted editor and community for image, GIF, and video memes. Start with a
 ## Your community, your instance
 
 - **Share and discover.** Publish to public feeds, vote, comment, and save favorites. Use unlisted links for posts you want outside discovery—not for confidential storage.
-- **Keep control.** Rendering happens in the browser. Host media locally or in S3, moderate posts and templates, and back up the database and media together.
+- **Keep control.** App rendering stays in your browser; API requests use isolated Chrome on your server. Host media locally or in S3, moderate posts and templates, and back up the database and media together.
 
 ## Development setup
 
@@ -52,11 +53,11 @@ This installs dependencies with Bun, creates missing databases, and applies migr
 
 ```sh
 ./run.sh config/dev.env library download
-bunx playwright install chromium
+bunx playwright install chromium chrome
 ./run.sh config/dev.env seed
 ```
 
-`library download` fetches pinned template originals and fonts. `seed` downloads remaining manifest media, imports templates, and creates sample community content. Chromium builds panel templates and renders sample memes.
+`library download` fetches pinned template originals and fonts. `seed` downloads remaining manifest media, imports templates, and creates sample community content. Chromium builds panel templates and sample memes; Google Chrome runs API generation and browser tests.
 
 The default content filter imports catalog entries rated **1–3**, not the entire catalog. Initial downloads take time; optional semantic search also downloads a roughly **600 MB** model. Set `SEARCH_ENABLED=false` to use name/tag search without that download.
 

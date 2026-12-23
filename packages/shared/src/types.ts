@@ -305,6 +305,8 @@ export type CreateTemplateInput = z.input<typeof createTemplateSchema>;
 export type PanelTemplateInput = z.input<typeof panelTemplateInputSchema>;
 export type UpdateTemplateInput = z.input<typeof updateTemplateSchema>;
 export type CreateMemeInput = z.input<typeof createMemeSchema>;
+/** Validated authoring command with schema defaults applied. */
+export type MemeAuthoringInput = z.output<typeof createMemeSchema>;
 export type UpdateMemeInput = z.input<typeof updateMemeSchema>;
 export type CreateTagInput = z.input<typeof createTagSchema>;
 export type CreateStickerInput = z.input<typeof createStickerSchema>;

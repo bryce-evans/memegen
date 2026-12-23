@@ -4,7 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_LIMITS, type AuthSession } from "@memegen/shared";
+import { DEFAULT_LIMITS, type ApiAccessIssued, type AuthSession } from "@memegen/shared";
 import type { Hono } from "hono";
 import { authConfigFromEnv, config, createAuthProvider, type Env, type Sql } from "@memegen/server-kit";
 import { freshTestDb } from "@memegen/server-kit/testing";
@@ -27,7 +27,13 @@ before(async () => {
     MODE: "dev", AUTH_MODE: "oidc", PUBLIC_ORIGIN: origin,
     OIDC_ISSUER_URL: fixture.issuer, OIDC_CLIENT_ID: fixture.clientId, OIDC_CLIENT_SECRET: fixture.clientSecret,
   }));
-  api = createApiApp(sql, provider);
+  const previousOrigin = process.env.PUBLIC_ORIGIN;
+  process.env.PUBLIC_ORIGIN = origin;
+  try { api = createApiApp(sql, provider); }
+  finally {
+    if (previousOrigin === undefined) delete process.env.PUBLIC_ORIGIN;
+    else process.env.PUBLIC_ORIGIN = previousOrigin;
+  }
   dir = await mkdtemp(join(tmpdir(), "memegen-oidc-"));
   storage = createStorageApp(new AssetStore(sql, staticProviders(new LocalStorageProvider(dir)), DEFAULT_LIMITS), provider);
 });
@@ -131,6 +137,35 @@ test("API and storage state changes require exact Origin; internal bearer access
     });
     assert.equal(internal.status, 404); // The intended internal route remains reachable without browser Origin.
   }
+});
+
+test("OIDC integration access is bearer-only, survives logout, and cannot authorize browser or storage mutations", async () => {
+  const { cookie } = await login();
+  const issued = await api.request("/api/me/api-access", { method: "POST", headers: { cookie, origin, "content-type": "application/json" }, body: JSON.stringify({ name: "OIDC integration" }) });
+  assert.equal(issued.status, 201);
+  const { id, token } = await issued.json() as ApiAccessIssued;
+  const headers = { authorization: `Bearer ${token}` };
+  assert.equal((await api.request("/api/search?q=nonexistent-template", { headers })).status, 200);
+  assert.equal((await api.request("/api/post", { method: "POST", headers })).status, 400);
+  for (const authorization of [undefined, "Bearer invalid"]) {
+    const browser: Record<string, string> = { cookie };
+    if (authorization) browser.authorization = authorization;
+    assert.equal((await api.request("/api/search?q=test", { headers: browser })).status, 401);
+    assert.equal((await api.request("/api/post", { method: "POST", headers: browser })).status, 401);
+  }
+  for (const method of ["POST", "DELETE"]) {
+    const path = method === "DELETE" ? `/api/me/api-access/${id}` : "/api/me/api-access";
+    assert.equal((await api.request(path, { method, headers: { cookie } })).status, 403);
+    assert.equal((await api.request(path, { method, headers: { ...headers, cookie, origin } })).status, 401);
+  }
+  assert.equal((await api.request("/api/templates", { method: "POST", headers: { ...headers, cookie, origin } })).status, 401);
+  assert.equal((await storage.request("/assets", { method: "POST", headers: { ...headers, origin } })).status, 401);
+  assert.equal((await storage.request("/assets", { method: "POST", headers })).status, 403);
+  assert.equal((await api.request("/api/session", { method: "DELETE", headers: { cookie, origin } })).status, 204);
+  assert.equal((await api.request("/api/search?q=nonexistent-template", { headers })).status, 200);
+  const renewed = await login();
+  assert.equal((await api.request(`/api/me/api-access/${id}`, { method: "DELETE", headers: { cookie: renewed.cookie, origin } })).status, 204);
+  assert.equal((await api.request("/api/search?q=test", { headers: { ...headers, cookie: renewed.cookie } })).status, 401);
 });
 
 test("callbacks are browser-bound, expire, and cannot be replayed", async () => {

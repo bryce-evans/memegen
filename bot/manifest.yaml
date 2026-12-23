@@ -1,0 +1,24 @@
+display_information:
+  name: Memegen
+  description: Search templates, add captions, and share memes from your Memegen account.
+features:
+  bot_user:
+    display_name: Memegen
+    always_online: false
+  slash_commands:
+    - command: /meme
+      description: Create and share a meme
+      usage_hint: "<template query>"
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - commands
+      - chat:write
+      - files:write
+settings:
+  interactivity:
+    is_enabled: true
+  socket_mode_enabled: true
+  org_deploy_enabled: false
+  token_rotation_enabled: false

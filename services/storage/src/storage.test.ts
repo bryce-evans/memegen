@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { createRequire } from "node:module";
 import { DEFAULT_LIMITS, type Asset, type UploadLimits } from "@memegen/shared";
-import { HeaderAuthProvider, type Env, type Sql } from "@memegen/server-kit";
+import { config, HeaderAuthProvider, type Env, type Sql } from "@memegen/server-kit";
 import type * as Gifenc from "gifenc";
 import type { Hono } from "hono";
 import { encodePng, freshTestDb } from "@memegen/server-kit/testing";
@@ -152,4 +152,52 @@ test("uploadOnce reuses the asset with the same bytes and uploads new bytes", as
   assert.equal(again.id, first.id);
   const other = await store.uploadOnce({ data: encodePng(3, 7), filename: "c.png", ownerId: null });
   assert.notEqual(other.id, first.id);
+});
+
+test("internal rendered uploads require a configured service secret and preserve the attributed owner and storage caps", async () => {
+  const previousToken = config.internalToken;
+  const secret = crypto.randomUUID();
+  const [owner, other] = await sql<{ id: string }[]>`
+    insert into users (username) values ('render-owner'), ('render-other') returning id`;
+  const path = `/internal/rendered/${owner!.id}`;
+  const png = encodePng(12, 8);
+  try {
+    config.internalToken = "";
+    assert.equal((await app.request(path, {
+      method: "POST", headers: { "x-internal-token": secret }, body: png as BodyInit,
+    })).status, 403);
+    config.internalToken = secret;
+    assert.equal((await app.request(path, { method: "POST", headers: { authorization: `Bearer ${secret}` }, body: png as BodyInit })).status, 401);
+    const identities: Record<string, string>[] = [{}, { "x-user-id": owner!.id }, { "x-internal-token": "incorrect" }];
+    for (const headers of identities) {
+      assert.equal((await app.request(path, { method: "POST", headers, body: png as BodyInit })).status, 403);
+    }
+    const headers = { "x-internal-token": secret, "x-user-id": other!.id, "content-type": "text/plain" };
+    const result = await app.request(path, { method: "POST", headers, body: png as BodyInit });
+    assert.equal(result.status, 201);
+    const asset = await result.json() as Asset;
+    assert.equal(asset.ownerId, owner!.id);
+    assert.equal(asset.filename, "meme.png");
+    assert.equal(asset.mime, "image/png");
+    assert.deepEqual([asset.width, asset.height], [12, 8]);
+    assert.deepEqual(Buffer.from(await (await app.request(asset.contentPath)).arrayBuffer()), Buffer.from(png));
+    assert.equal((await app.request(`/internal/rendered/${crypto.randomUUID()}`, {
+      method: "POST", headers, body: png as BodyInit,
+    })).status, 404);
+    assert.equal((await app.request(path, {
+      method: "POST", headers, body: encodePng(301, 10) as BodyInit,
+    })).status, 422);
+    assert.equal((await app.request(path, {
+      method: "POST", headers, body: gif(16, 16, [100, 100, 100, 100]) as BodyInit,
+    })).status, 422);
+    // No Content-Length: the streaming bound must enforce the cap before probing.
+    assert.equal((await app.request(path, {
+      method: "POST", headers, body: new Uint8Array(limits.maxBytes + 1),
+    })).status, 413);
+    assert.equal((await app.request(path, {
+      method: "POST", headers, body: new Uint8Array([0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+    })).status, 415);
+  } finally {
+    config.internalToken = previousToken;
+  }
 });

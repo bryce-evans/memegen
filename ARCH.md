@@ -4,7 +4,7 @@ High-level system design: modules, how they connect, and the decisions that shap
 
 ## System overview
 
-memegen is a React SPA backed by two small Node services, an optional search sidecar, and Postgres. The browser does all media work (decode, composite, encode). The servers store, validate, and index.
+memegen is a React SPA backed by two small Node services, an optional search sidecar, and Postgres. Media work (decode, composite, encode) uses the browser renderer: locally for the app, or in server-hosted headless Chrome for integration API requests. Node services store, validate, index, and orchestrate.
 
 ```mermaid
 flowchart LR
@@ -16,7 +16,12 @@ flowchart LR
   end
   web -- /storage --> storage[services/storage :4001]
   web -- /api --> api[services/api :4000]
+  slack[Slack] -- Socket Mode --> bot[bot: /meme]
+  bot -- bearer HTTP --> api
   api -- provider HTTP --> ai{{AI providers: openai / gemini / anthropic}}
+  api -- template captions --> chrome[Isolated headless Chrome]
+  chrome --> render
+  api -- rendered media, internal HTTP --> storage
   storage --> pg[(Postgres)]
   api -- internal HTTP --> search[services/search :4002, optional]
   search --> pg
@@ -34,9 +39,10 @@ flowchart LR
 | `packages/ui` | browser | Skinnable components and design tokens | — |
 | `packages/server-kit` | Node | Config, Postgres, migrations, `AuthProvider`, HTTP helpers, asset rows, test helpers | shared |
 | `services/storage` | Node | Asset upload/serve, content sniffing, probing, caps, storage providers | server-kit, shared |
-| `services/api` | Node | Users, templates, memes, votes, comments, tags, stickers, stats, AI proxy | server-kit, shared |
+| `services/api` | Node + isolated Chrome jobs | Users, templates, memes, votes, comments, tags, stickers, stats, AI proxy, integration API | server-kit, shared; render as browser build resource |
 | `services/search` | Node | Optional sidecar: CLIP embeddings of template images in a FAISS index (natural-language search, duplicate checks) | server-kit, shared |
 | `apps/web` | browser | SPA: editor, template browser, gallery, profiles | ui, render, shared |
+| `bot/` | Node | Single-workspace Slack `/meme`, private account linking, caption modals, file delivery | shared; integration API over HTTP |
 | `db/migrations` | Postgres | Append-only schema, applied in filename order | — |
 | `scripts/` | Node/Bun | `run.sh` supervisor, seeds, snapshots, prod web server | all |
 | `library/` | tooling + browser inspector | Built-in corpus, reviewed registry policy, ingestion, font descriptors, standalone preview | shared, server-kit; render in browser only |
@@ -48,21 +54,21 @@ The README links to approved distribution assets in `docs/videos/`: MP4s use Git
 Dependency rules:
 
 - `packages/shared` is the single source of truth for wire contracts. Request bodies and editor data derive from zod schemas; response interfaces describe the public row mappings. Internal search requests/responses are schema-validated at the HTTP boundary.
-- Servers never import `packages/render`. API runtime code never imports `services/storage` (tests may, as a dev dependency); shared asset-row access lives in `server-kit`.
+- Node servers never execute `packages/render`. The API resolves its `headless` entry only as a Bun browser-build resource; its protocol lives in shared. API runtime code never imports `services/storage` (tests may, as a dev dependency); shared asset-row access lives in `server-kit`.
 - Nothing imports `services/search`: the API reaches it over HTTP (`services/api/src/search.ts`), and it reads asset bytes over storage's HTTP API.
 - Web `pages/` import from `components/`, never from each other.
 - `scripts/check-boundaries.ts`, run by `typecheck`, enforces runtime workspace dependency directions, browser-compatible imports, public package entry points, and page independence. Integration tests may compose services.
 
 ## Key decisions
 
-### Rendering is client-side
+### Rendering uses one browser implementation
 
-- Servers never decode or encode frames. `packages/render` handles stills (canvas → PNG/JPEG), GIFs (`gifuct-js` → `gifenc`), and MP4/MOV (`mediabunny`/WebCodecs → H.264, audio passed through).
+- App previews and exports remain client-side. The integration API hosts the same renderer in isolated headless Chrome, so a bot does not need an open app tab. Node never decodes or encodes frames. `packages/render` handles stills (canvas → PNG/JPEG), GIFs (`gifuct-js` → `gifenc`), and MP4/MOV (`mediabunny`/WebCodecs → H.264, audio passed through).
 - Preview equals output: the editor stage, loop preview, and every export use the same `layoutText`/`drawText` (shared) and `composeFrame` (render). The stage's handles and transparency checkerboard are DOM/CSS over the canvas, so its Preview box (beside a template's title) just drops them to show the finished meme.
 - Layout is stored in fractions of the media, so it is resolution-independent; text is rasterized at the size shown or exported.
 - Text alignment uses the full configured box width, not the measured line width, so short/small captions stay against the chosen left or right edge in preview and export.
 - Text layers may select `systemFont: "system" | "arial" | "arial-bold" | "comic-sans"` with a null `fontAssetId`. `system` uses the device's system sans stack; the Arial variants use Arial at the selected weight with Helvetica/sans-serif fallbacks. Comic Sans uses installed `Comic Sans MS` or `Comic Sans`, falling back to the device's cursive family when neither is available; no proprietary font files are distributed. Preview and export use the same font resolution, and saved layers retain the selection. Stored font assets take precedence. New top headers use regular Arial. Yellow editor presets select Arial Bold; greentext selects regular Arial. Choosing a stored font clears the system selection.
-- Trade-off: export speed depends on the client. A server renderer could reuse the same TS without changing the data model.
+- Trade-off: app export speed depends on the client; API generation consumes server CPU/memory. API jobs launch sandboxed Chrome, allow only immutable template asset IDs through a synthetic origin, block external browser requests, and close their browser in `finally`. A process admits two concurrent jobs, rejects excess work with 503, and applies a 120-second deadline. Bun caches the browser bundle in memory. Stored fonts load from storage; system-font fallback can differ between a user's OS and the server.
 - One exception, not rendering: the search sidecar decodes template images (a GIF's first frame) to embed them. It never encodes or serves media.
 
 ### Template search is an optional sidecar
@@ -97,11 +103,32 @@ API authoring commands own the transaction for a complete create/update/post, in
 - Auth goes only through `AuthProvider` (`server-kit/src/auth.ts`), installed per service via `installAuth`; routes read `c.get("user")`. API and storage use the same configured provider. `AUTH_MODE=oidc` uses `openid-client` discovery and authorization code + S256 PKCE, state, nonce, and signed ID-token validation. Login requests only `openid`; provider access/ID/refresh tokens are never persisted or sent to the browser. `AUTH_MODE=dev` retains insecure username/header login exclusively with `MODE=dev`; production cannot select it or fall back to it.
 - OIDC identities are keyed by verified issuer + subject in `auth_identities`. New identities get a unique generated username and no admin privileges; profile usernames/emails never claim existing accounts. Linking an existing account is an explicit trusted-operator action. `users.is_admin` defaults to false and stays database-owned; every authenticated request reads the current role. The browser fetches `/api/auth/config` before choosing its login UI, restores OIDC identity via `/api/auth/session`, and refreshes on focus. Browser-stored dev identities are discarded in OIDC mode.
 - `auth_sessions` stores SHA-256 hashes of random 32-byte tokens, user IDs, and absolute expiration. HTTPS sessions use `__Host-memegen_session` (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, no Domain); loopback development uses a separate nonsecure cookie. Login rotates the current session; logout deletes it and clears the cookie, but does not log out of the identity provider. Expired sessions never authenticate and are pruned on login. Ten-minute `auth_login_transactions` store hashed state/browser binding, PKCE verifier, nonce, and a validated local return route; callbacks atomically consume them before exchanging a code.
-- OIDC state-changing requests require an exact `Origin` match to `PUBLIC_ORIGIN` on both API and storage. Intended internal bearer routes retain their separate authorization. Authentication responses are not cacheable; callback destinations come from configured origin rather than forwarded Host/proto headers. Production requires HTTPS for public origin, issuer, and discovered endpoints; HTTP is allowed only for development loopback. Auth startup fails closed on missing settings or discovery failures.
+- OIDC browser state-changing requests require an exact `Origin` match to `PUBLIC_ORIGIN` on both API and storage. Intended internal bearer routes and the three bearer-only integration routes retain separate authorization. Authentication responses are not cacheable; callback destinations come from configured origin rather than forwarded Host/proto headers. Production requires HTTPS for public origin, issuer, and discovered endpoints; HTTP is allowed only for development loopback. Auth startup fails closed on missing settings or discovery failures.
 - Admin controls are separate from owner-only controls on post and template details. Admins can edit, publish, change visibility, and remove other users' content and delete comments. Template tag replacement is admin-only and preserves inherited tag provenance. The admin template review lists all dependent memes, including drafts, unlisted posts, and uses of variations, with individual and explicitly confirmed bulk removal. Template deletion returns 409 while dependents remain; it never implicitly deletes their posts. Template locks serialize dependency removal and template deletion against concurrent references. Removing posts/templates leaves stored media assets intact.
 - Moderation stays on the entity's own controls; there is no standalone `/admin` page or global resource-deletion browser. Account deletion requires owned resources cleared first and protects self, the built-in account, and the last admin; account removals serialize before actor locking. Referenced assets return actionable 409s. Storage metadata deletion commits before provider-byte removal; a provider cleanup failure explicitly reports that metadata was already removed. The read-only admin audit API remains available independently of the statistics UI.
 - Migration 020 adds append-only `admin_audit`. `deletionTransaction` reloads and locks the current actor/role and sets transaction-local audit context. Database triggers capture hard deletions, cascades, and comment soft deletions in the same transaction, including bulk removals. Records retain actor ID/name, action, resource kind/ID, label, a limited non-secret snapshot, and time; actor/target IDs deliberately have no foreign keys. UPDATE/DELETE/TRUNCATE are rejected and there are no API mutators. Database owners/superusers remain trusted because they can alter triggers/schema.
 - Internal-only data (e.g. `negativeHScore`) is served under `/internal/*` behind `X-Internal-Token`, which no web proxy forwards.
+
+### Integration API replaces existing template captions
+
+- Signed-in users create named, independently deletable tokens from Profile → API Keys. The compact API tokens panel contains a name/create form, name/date/delete rows, and a one-time copy display; deletion requires confirmation. Migration 025 gives the migration-024 credentials UUID identities and names, preserving existing credentials as “Existing token”. Names are trimmed, 1–100 characters. Only the SHA-256 secret hash is stored, alongside identity, owner, name, and creation time, with account-deletion cascade. The random 32-byte secret stays in component memory only and is omitted from feedback capture. Logout/session expiry do not revoke tokens; deleting a token immediately revokes only that credential. Browser management requires exact Origin even in dev.
+- `integrationAuth` wraps the configured `AuthProvider`: only `GET /api/search`, `GET /api/format`, and `POST /api/post` accept its bearer credentials. Browser cookies alone cannot use these routes, and a bearer cannot inherit browser privileges or authorize other API/storage routes. No integration upload, template mutation, or new-box endpoint exists.
+- Search calls the app's existing `browseTemplates` with raw `q` (1–200 characters) and `k` (default 10, maximum 48), returning up to k ranked roots and their visible variations. Format/post require an exact case-insensitive template name, with search visibility (public or owned). Missing names return 404; ambiguous names return 409 and require the matching `templateId` from search.
+- Format returns ordered `{index, id, name, text}` boxes: existing text layers, skipping image layers, or the template's default panel captions. Names reuse editor labels; unnamed legacy layers use their existing numbered labels. Blank templates return no boxes—generation never invents them.
+- Post accepts `{template, templateId?, texts, title?}` only, caps the JSON body at 512 KiB, and replaces captions in format order. Extra strings are discarded, missing strings become `""`, and assigned captions retain the 2,000-character cap. Existing images, fonts, placement, styles, animation, and panel layout stay unchanged. A supplied title must be nonblank; otherwise it derives from assigned nonblank captions, or the template name, capped at 200 characters.
+- After real rendering, the API sends bytes to storage's fail-closed internal upload endpoint. Storage attributes the output to the caller, sniffs content, and enforces ordinary caps. Browser/API meme creation share `meme-authoring.ts`, including the author upvote and database-derived usage. Integration posts are public and return 201 with `{meme, url, imageUrl}`; both URLs use configured `PUBLIC_ORIGIN` (dev defaults to localhost:WEB_PORT). `imageUrl` serves the rendered media, including GIF/video.
+- This is a synchronous service API; the separate `bot/` process owns Slack interactions and delivery. There is no API job queue, automatic retry, or idempotency key; blindly retrying a timed-out publication can duplicate a post.
+
+### Slack bot is an independent Socket Mode client
+
+- `bot/` uses Slack Bolt and an outbound authenticated Socket Mode connection: no public request URL, signing-secret endpoint, event-history scopes, or incoming message subscriptions. `bot/manifest.yaml` registers `/meme`, interactivity, and only `commands`, `chat:write`, and `files:write` bot scopes. An app-level token separately needs `connections:write`.
+- A single workspace installation is verified through `auth.test`. Interaction sessions bind the verified workspace, Slack user, and originating channel. Users enter their own Memegen token in a private modal, never in the slash-command text. The local SQLite vault encrypts tokens with AES-256-GCM and a separately configured random key; per-record associated data binds the workspace/user. SDK logs discard raw arguments because modal payloads can contain secrets.
+- `/meme <search text>` acknowledges immediately, then opens ranked image cards without a separate search form. Search and format use the existing integration contracts: roots followed by their variations, deduplicated by ID, up to 100 results, five per page. Server-issued page/selection handles bind the current session and are consumed before acknowledgement. Native Tab moves through result buttons and Slack's modal controls; Enter on a result opens the named caption fields without publishing. Bare `/meme` shows usage; `connect`, `disconnect`, and `help` remain commands.
+- Search previews download bounded PNG/JPEG/GIF bytes from validated same-origin asset URLs without bearer credentials, then privately upload to Slack with no channel sharing. Slack file references work even when Memegen runs on localhost. Visible pages load sequentially and reuse uploads by immutable image URL within the session; unsupported formats or failed downloads are labelled unavailable but remain selectable. Slack processes uploaded image metadata asynchronously, so only its specific image-not-ready validation error gets bounded view-update retries; uploads and publication are never retried. Owned preview files are deleted best-effort on selection, close, expiry, disconnect, or graceful shutdown, including uploads finishing during close. Abrupt termination or Slack deletion failures can leave private preview files behind.
+- Caption inputs retain their existing order; publication is explicit. Slow rendering runs after Slack acknowledgement, then downloads the returned bounded media and uploads it with Slack's external-upload API. Memegen tokens are never sent to Slack's file-upload endpoint or to returned arbitrary URLs.
+- The bot has no durable render queue. Interaction state expires and is lost on restart; credentials persist. Generation is not automatically retried, and an upload failure after publication reports the existing post rather than generating another. Public Memegen publication and Slack file sharing are separate side effects; private Slack channels do not make Memegen posts private.
+- `MEMEGEN_URL` is an operator-configured HTTPS origin, defaulting to `PUBLIC_ORIGIN`; only development permits loopback HTTP. Run the bot separately from the web/API stack. Its private vault and `BOT_TOKEN_KEY` need their own secure backup; application database snapshots do not include them.
+
 
 ### Feedback is a deployment connector
 
@@ -229,6 +256,7 @@ All JSON unless noted. Errors: `{ error: string, details?: string[] }`. Shapes a
 | `GET /assets`, `GET /assets/:id` | list (by `kind`) / fetch `Asset` |
 | `GET /assets/:id/content` | bytes, Range supported |
 | `DELETE /assets/:id` | owner, admin, or internal token; 409 with reference details if in use; admin deletion audited |
+| `POST /internal/rendered/:id` | raw rendered media → owned `Asset`; existing user ID, configured `X-Internal-Token` required, sniffing/caps enforced; no integration bearer access |
 
 ### api (`:4000`, web proxy `/api`)
 
@@ -236,6 +264,8 @@ All JSON unless noted. Errors: `{ error: string, details?: string[] }`. Shapes a
 |---|---|
 | health | `GET /health` |
 | auth/session/me | `GET /api/auth/config`, `GET /api/auth/session`, `GET /api/auth/login`, `GET /api/auth/callback` (last two OIDC-only), `POST /api/session` (dev-only), `DELETE /api/session`, `GET /api/me`, `GET /api/me/activity`, `GET /api/me/favorites` |
+| integration access | `GET/POST /api/me/api-access` (browser-only named-token list/create; secret returned only on creation), `DELETE /api/me/api-access/:id` (delete one owned token) |
+| integration | `GET /api/search?q=&k=`, `GET /api/format?template=&templateId=`, `POST /api/post` (bearer-only template search, named placeholders, rendered public publication) |
 | users | `GET /api/users`, `GET /api/users/:username`, `GET /api/users/:username/memes`, `GET /api/users/:username/templates`, `GET /api/leaderboard` |
 | templates | `GET/POST /api/templates` (`q` matches all words across names/tags, exact names first; images as fallback), `GET /api/templates/count`, `GET /api/templates/hot`, `GET /api/templates/duplicates`, `GET/PATCH/DELETE /api/templates/:id`, `GET /api/templates/:id/usage`, `POST/PUT /api/templates/:id/tags` (`PUT` admin-only) |
 | admin | `GET/DELETE /api/admin/templates/:id/memes` (review/remove dependencies), `GET /api/admin/audit` (read-only), `DELETE /api/admin/tags/:id`, `DELETE /api/admin/stickers/:id`, `DELETE /api/admin/users/:id` |
@@ -250,7 +280,7 @@ All JSON unless noted. Errors: `{ error: string, details?: string[] }`. Shapes a
 | feedback | `GET /api/feedback/config` (availability), `POST /api/feedback` (authenticated multipart payload/screenshots → synchronous connector delivery; also content reports) |
 | internal | `GET /internal/users/:username/stats` (`X-Internal-Token`) |
 
-API layout: `app.ts` wires auth and errors; each `routes/*.ts` exports `register(app, …)` and owns authoring transaction boundaries. Guards live in `access.ts`, row mapping/listing predicates in `rows.ts`, transactional tag writes in `tags.ts`, template browse/search/duplicate queries in `template-queries.ts`, and usage analytics in `template-usage.ts`.
+API layout: `app.ts` wires auth and errors; each `routes/*.ts` exports `register(app, …)`. Browser and integration creation share `meme-authoring.ts`; other authoring transaction boundaries stay with their routes. Guards live in `access.ts`, row mapping/listing predicates in `rows.ts`, transactional tag writes in `tags.ts`, template browse/search/duplicate queries in `template-queries.ts`, and usage analytics in `template-usage.ts`.
 
 ### search (`:4002`, optional, API only)
 
@@ -265,6 +295,7 @@ API layout: `app.ts` wires auth and errors; each `routes/*.ts` exports `register
 ## Runtime and config
 
 - Node ≥ 24.2 runs server `.ts` via type stripping; Hono for HTTP; `postgres` (porsager) for SQL. Bun installs and runs scripts; Vite builds the web app.
+- API rendering requires Bun at runtime, Playwright with installed Google Chrome and working OS sandbox support, reachable storage, and matching nonempty `INTERNAL_TOKEN` values. `STORAGE_URL` selects remote storage when needed. No Chrome process starts until a generation request arrives.
 - `run.sh <config> <command>` is the single entry point; configs are literal `KEY=value` files.
 - `config/prod.env.example` is the deployment connector checklist: OIDC, PostgreSQL, local/S3 media, feedback/report delivery, public HTTPS, and internal token; semantic search and user-supplied AI are optional. `run.sh <config> deployment --options` shows connector choices and setup links; `deployment` validates local settings without network calls or printing secrets. `setup` validates before install/database changes; `start` validates before build/start. These checks do not certify connector credentials, connectivity, actual delivery, or backups.
 - `scripts/run.ts` supervises migrate → storage → API → (search, when `SEARCH_ENABLED=true`) → web. The process list (`scripts/services.ts`) is shared with Playwright.

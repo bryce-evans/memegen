@@ -5,7 +5,8 @@
   "workspaces": [
     "packages/*",
     "services/*",
-    "apps/*"
+    "apps/*",
+    "bot"
   ],
   "trustedDependencies": [
     "faiss-node",
@@ -15,7 +16,7 @@
     "node": ">=24.2"
   },
   "scripts": {
-    "test": "node --test --test-concurrency=1 \"packages/*/src/**/*.test.ts\" \"services/*/src/**/*.test.ts\" \"scripts/**/*.test.ts\" \"library/**/*.test.ts\"",
+    "test": "node --test --test-concurrency=1 \"packages/*/src/**/*.test.ts\" \"services/*/src/**/*.test.ts\" \"scripts/**/*.test.ts\" \"library/**/*.test.ts\" \"bot/src/**/*.test.ts\"",
     "typecheck": "node scripts/check-boundaries.ts && tsc -p tsconfig.json && tsc -b apps/web",
     "build": "bun run --cwd apps/web build",
     "test:e2e": "node scripts/e2e.ts",

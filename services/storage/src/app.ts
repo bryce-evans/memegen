@@ -40,10 +40,49 @@ export function createStorageApp(store: AssetStore, auth: AuthProvider): Hono<En
   const app = new Hono<Env>();
   installErrorHandler(app);
   installAuth(app, auth);
+  app.use("*", async (c, next) => {
+    // Integration bearer credentials never authorize uploads or inherit a browser identity here.
+    if (c.req.header("authorization") !== undefined) throw new HttpError(401, "bearer credentials are not accepted by storage");
+    await next();
+  });
 
   app.get("/health", (c) => c.json({ ok: true }));
   app.get("/limits", (c) => c.json(store.limits));
   app.get("/providers", (c) => c.json({ default: store.providers.default.name, available: store.providers.names() }));
+
+  // Unlike requireInternal, isInternal fails closed when INTERNAL_TOKEN is unset.
+  // Identity comes only from this trusted service call, never the public upload's body.
+  app.post("/internal/rendered/:id", async (c) => {
+    if (!isInternal(c)) throw new HttpError(403, "internal endpoint");
+    const { id: ownerId } = parse(idParam, c.req.param());
+    const [owner] = await store.sql`select id from users where id = ${ownerId}`;
+    if (!owner) throw new HttpError(404, "render owner not found");
+    const tooLarge = new HttpError(413, "file too large", [`max is ${store.limits.maxBytes} bytes`]);
+    if (Number(c.req.header("content-length") ?? 0) > store.limits.maxBytes) throw tooLarge;
+    const reader = c.req.raw.body?.getReader();
+    if (!reader) throw new HttpError(400, "rendered media is required");
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > store.limits.maxBytes) {
+          await reader.cancel();
+          throw tooLarge;
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const data = Buffer.concat(chunks, size);
+    const type = sniff(data);
+    if (!type || type.kind === "font") throw new HttpError(415, "rendered media must be an image, GIF, or video");
+    const asset = await store.upload({ data, filename: `meme${type.ext}`, ownerId });
+    return c.json(asset, 201);
+  });
 
   app.post("/assets", async (c) => {
     const length = Number(c.req.header("content-length") ?? 0);

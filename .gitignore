@@ -7,6 +7,9 @@ config/*.env
 *.log
 test-results
 playwright-report
+/bot/.env
+/bot/.env.*
+!/bot/.env.example
 
 # Demo assets (fonts, templates, fixture media): kept locally, not committed
 demo/

@@ -5,6 +5,7 @@ import { getMyActivity, getMyFavorites, getUser, getUserMemes, getUserTemplates,
 import { useUser } from "../auth.tsx";
 import { AiAgentsPanel } from "../components/ai/Settings.tsx";
 import { Analytics } from "../components/Analytics.tsx";
+import { ApiAccessPanel } from "../components/ApiAccessPanel.tsx";
 import { ErrorView } from "../components/common.tsx";
 import { MemeFeed } from "../components/memes.tsx";
 import { TemplateGrid } from "../components/templates.tsx";
@@ -66,7 +67,7 @@ export function Profile() {
       {tab === "profile" ? (
         profile ? <ProfileOverview profile={profile} /> : <Spinner label="Loading…" />
       ) : tab === "ai" ? (
-        <AiAgentsPanel />
+        <Stack><ApiAccessPanel key={user.id} /><AiAgentsPanel /></Stack>
       ) : tab === "settings" ? (
         <ProfileSettings userId={user.id} />
       ) : tab === "admin" ? (

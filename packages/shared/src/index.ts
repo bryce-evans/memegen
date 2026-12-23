@@ -15,3 +15,6 @@ export * from "./feedback.ts";
 export * from "./moderation.ts";
 export * from "./analytics.ts";
 export * from "./deployment.ts";
+export * from "./integration.ts";
+export * from "./api-access.ts";
+export * from "./headless.ts";

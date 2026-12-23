@@ -7,6 +7,7 @@ import type { TemplateSearch } from "../search.ts";
 interface StatsRow {
   as_of: Date;
   login_tracking_started_at: Date;
+  api_tracking_started_at: Date;
   periods: DeploymentStats["periods"];
 }
 
@@ -61,25 +62,32 @@ export function register(
           from templates t join users u on u.id = t.owner_id where lower(u.username) <> 'memegen'
         union all
         select l.date::timestamp at time zone 'UTC', 'login', l.user_id from daily_user_logins l
+        union all
+        select a.happened_at, 'api_' || a.kind, null::uuid from api_analytics_events a
       ), counts as (
         select p.id, p.position, p.first_day, p.today,
           count(*) filter (where e.kind = 'user') as users,
           count(distinct e.user_id) filter (where e.kind = 'login') as logins,
           count(*) filter (where e.kind = 'post') as posts,
-          count(*) filter (where e.kind = 'template') as templates
+          count(*) filter (where e.kind = 'template') as templates,
+          count(*) filter (where e.kind = 'api_token_created') as api_tokens_created,
+          count(*) filter (where e.kind = 'api_search') as api_searches,
+          count(*) filter (where e.kind = 'api_post') as api_posts
         from periods p left join events e on e.happened_at <= p.as_of
           and (p.starts_at is null or e.happened_at >= p.starts_at)
         group by p.id, p.position, p.first_day, p.today
       )
-      select b.as_of, metadata.login_tracking_started_at,
+      select b.as_of, metadata.login_tracking_started_at, metadata.api_tracking_started_at,
         (select json_agg(json_build_object(
           'id', id, 'from', first_day::text, 'to', today::text,
-          'users', users, 'uniqueLogins', logins, 'posts', posts, 'templates', templates
+          'users', users, 'uniqueLogins', logins, 'posts', posts, 'templates', templates,
+          'apiTokensCreated', api_tokens_created, 'apiSearches', api_searches, 'apiPosts', api_posts
         ) order by position) from counts) as periods
       from bounds b cross join analytics_metadata metadata`;
     return c.json({
       timezone: "UTC", asOf: row!.as_of.toISOString(),
       loginTrackingStartedAt: row!.login_tracking_started_at.toISOString(),
+      apiTrackingStartedAt: row!.api_tracking_started_at.toISOString(),
       periods: row!.periods,
     } satisfies DeploymentStats);
   });

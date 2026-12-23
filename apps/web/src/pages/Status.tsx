@@ -115,14 +115,14 @@ function AdminStatus() {
                   data-testid={`status-connection-${connection.id}`}
                   data-configured={connection.configured}
                 >
-                  <Stack gap="sm">
+                  <Inline gap="sm">
                     <StatusSetting
                       id={connection.id}
                       label={CONNECTION_LABELS[connection.id]}
                       help={CONNECTION_HELP[connection.id]}
                     />
-                    <Text size="sm" tone="muted">{connection.required ? "Required" : "Optional"}</Text>
-                  </Stack>
+                    {connection.required && <Text as="span" size="sm" tone="muted">(required)</Text>}
+                  </Inline>
                   <Badge tone={!connection.configured && connection.required ? "danger" : "neutral"}>
                     {connection.configured ? "Configured" : "Not configured"}
                   </Badge>

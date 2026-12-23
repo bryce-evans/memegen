@@ -92,8 +92,9 @@ test("deployment pages show connector availability and retained counts across UT
     await page.getByTestId("nav-profile").click();
     await page.getByTestId("profile-tab-admin").click();
     await page.getByTestId("nav-analytics").click();
-    await expect(page).toHaveURL(/\/analytics$/);
-    await expect(page.getByTestId("stats-page")).toHaveAttribute("aria-busy", "false");
+    await expect(page).toHaveURL(new RegExp(`/u/${admin.username}\\?tab=admin$`));
+    await expect(page.getByTestId("analytics-panel")).toHaveAttribute("aria-busy", "false");
+    await expect(page.getByTestId("profile-tab-settings")).toBeVisible();
     for (const period of before.periods) {
       const added = period.id === "month" || period.id === "allTime" ? 1 : 0;
       for (const metric of ["users", "posts", "templates"] as const) {
@@ -102,6 +103,8 @@ test("deployment pages show connector availability and retained counts across UT
       // The owner's two login dates count once, not twice, in every applicable window.
       await expect(page.getByTestId(`stats-${period.id}-uniqueLogins`)).toHaveText(String(period.uniqueLogins + 1));
     }
+    await page.goto("/analytics");
+    await expect(page.getByTestId("stats-allTime-posts")).toHaveText(String(before.periods.find((period) => period.id === "allTime")!.posts + 1));
     await apiMeme(request, owner, { title: "New post after analytics loaded", templateId: template.id });
     await page.reload();
     await expect(page.getByTestId("stats-day-posts")).toHaveText(String(before.periods.find((period) => period.id === "day")!.posts + 1));
@@ -144,7 +147,7 @@ test("nonadmins cannot request deployment data through either deep link", async 
   const user = await apiUser(request, scoped("deployment-ordinary"));
   const requests: string[] = [];
   page.on("request", (req) => {
-    if (/\/api\/admin\/(status|analytics\/summary)$/.test(new URL(req.url()).pathname)) requests.push(req.url());
+    if (/\/api\/admin\/(status|analytics(?:\/summary)?)$/.test(new URL(req.url()).pathname)) requests.push(req.url());
   });
   await page.goto("/status");
   await signIn(page, user.username);
@@ -152,12 +155,12 @@ test("nonadmins cannot request deployment data through either deep link", async 
   await expect(page.getByTestId("nav-status")).toHaveCount(0);
   await expect(page.getByTestId("nav-analytics")).toHaveCount(0);
   await page.goto("/analytics");
-  await expect(page.getByTestId("stats-forbidden")).toBeVisible();
+  await expect(page.getByTestId("analytics-forbidden")).toBeVisible();
   expect(requests).toEqual([]);
   await page.getByTestId("nav-profile").click();
   await expect(page.getByTestId("profile-tab-admin")).toHaveCount(0);
   await expect(page.getByTestId("profile-admin-links")).toHaveCount(0);
-  for (const endpoint of ["status", "analytics/summary"]) {
+  for (const endpoint of ["status", "analytics", "analytics/summary"]) {
     expect((await request.get(`/api/admin/${endpoint}`, { headers: { "x-user-id": user.id } })).status()).toBe(403);
   }
 });
@@ -170,11 +173,12 @@ test("deployment pages recover from authorization changes without showing stale 
     await page.goto("/status");
     await signIn(page, admin.username);
     await expect(page.getByTestId("status-connection-feedback")).toBeVisible();
-    for (const endpoint of ["stats", "status"]) {
+    for (const endpoint of ["analytics", "status"]) {
       await page.getByTestId("nav-profile").click();
       await page.getByTestId("profile-tab-admin").click();
+      await expect(page.getByTestId("analytics-panel")).toHaveAttribute("aria-busy", "false");
       await sql`update users set is_admin = false where id = ${admin.id}`;
-      await page.getByTestId(endpoint === "stats" ? "nav-analytics" : "nav-status").click();
+      await page.getByTestId(endpoint === "analytics" ? "analytics-range-7" : "nav-status").click();
       await expect(page.getByTestId(`${endpoint}-error`)).toBeVisible();
       await expect(page.getByTestId(endpoint === "status" ? "status-connection-feedback" : "stats-day-users")).toHaveCount(0);
       await sql`update users set is_admin = true where id = ${admin.id}`;

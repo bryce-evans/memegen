@@ -13,7 +13,10 @@ export async function authorUpvote(sql: TransactionSql, memeId: string, authorId
 }
 
 /** Browser and integration publication share validation and one authoring transaction. */
-export async function createMeme(sql: Sql, user: User, template: Template, body: Omit<MemeAuthoringInput, "templateId">): Promise<Meme> {
+export async function createMeme(
+  sql: Sql, user: User, template: Template, body: Omit<MemeAuthoringInput, "templateId">,
+  source: "browser" | "api" = "browser",
+): Promise<Meme> {
   const output = await requireOwnOutput(sql, body.outputAssetId, user);
   const panels = requireMemePanels(template.panels?.pack.map((asset) => asset.id) ?? null, body.panels);
   await requireLayerAssets(sql, body.layers);
@@ -32,6 +35,9 @@ export async function createMeme(sql: Sql, user: User, template: Template, body:
       })} returning id`;
     if (body.tags.length) await replaceMemeTags(tx, row!.id, body.tags, user.id);
     if (body.post) await authorUpvote(tx, row!.id, user.id);
+    if (body.post && source === "api") {
+      await tx`insert into api_analytics_events (kind) values ('post')`;
+    }
     return row!.id;
   });
   return toMeme(await loadMeme(sql, id, user));

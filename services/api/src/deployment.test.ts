@@ -17,7 +17,7 @@ before(async () => {
 });
 after(async () => { await sql.end(); });
 beforeEach(async () => {
-  await sql`truncate users, assets, daily_user_logins cascade`;
+  await sql`truncate users, assets, daily_user_logins, api_analytics_events cascade`;
   const [admin] = await sql<{ id: string }[]>`insert into users (username, is_admin, created_at)
     values ('deployment_admin', true, '2000-01-01T00:00:00Z') returning id`;
   adminId = admin!.id;
@@ -119,6 +119,9 @@ test("stats use inclusive UTC windows, publication time, exact cutoff and distin
     const [user] = await sql<{ id: string }[]>`insert into users (username, created_at)
       values (${`creator_${index}`}, ${timestamp}) returning id`;
     await content(user!.id, timestamp);
+    for (const kind of ["token_created", "search", "post"]) {
+      await sql`insert into api_analytics_events (kind, happened_at) values (${kind}, ${timestamp})`;
+    }
   }
   for (const offsets of [[0, -1, -6, -7, -29, -30], [-6, -29], [-29, -30], [-30], [1]]) {
     const userId = randomUUID();
@@ -132,11 +135,12 @@ test("stats use inclusive UTC windows, publication time, exact cutoff and distin
   assert.equal(report.timezone, "UTC");
   assert.ok(Date.parse(report.asOf) >= beforeRequest && Date.parse(report.asOf) <= afterRequest);
   assert.equal(report.loginTrackingStartedAt, initial.loginTrackingStartedAt);
+  assert.equal(report.apiTrackingStartedAt, initial.apiTrackingStartedAt);
   assert.deepEqual(report.periods, [
-    { id: "day", from: today, to: today, users: 1, uniqueLogins: 1, posts: 1, templates: 1 },
-    { id: "week", from: day(today, -6), to: today, users: 3, uniqueLogins: 2, posts: 3, templates: 3 },
-    { id: "month", from: day(today, -29), to: today, users: 5, uniqueLogins: 3, posts: 5, templates: 5 },
-    { id: "allTime", from: null, to: today, users: 7, uniqueLogins: 4, posts: 6, templates: 6 },
+    { id: "day", from: today, to: today, users: 1, uniqueLogins: 1, posts: 1, templates: 1, apiTokensCreated: 1, apiSearches: 1, apiPosts: 1 },
+    { id: "week", from: day(today, -6), to: today, users: 3, uniqueLogins: 2, posts: 3, templates: 3, apiTokensCreated: 3, apiSearches: 3, apiPosts: 3 },
+    { id: "month", from: day(today, -29), to: today, users: 5, uniqueLogins: 3, posts: 5, templates: 5, apiTokensCreated: 5, apiSearches: 5, apiPosts: 5 },
+    { id: "allTime", from: null, to: today, users: 7, uniqueLogins: 4, posts: 6, templates: 6, apiTokensCreated: 6, apiSearches: 6, apiPosts: 6 },
   ]);
   assert.equal(JSON.stringify(report).includes("negativeHScore"), false);
 });

@@ -10,11 +10,12 @@ export interface DeploymentStatus {
   }[];
 }
 
-/** Retained records and distinct successful sign-ins, using inclusive UTC calendar dates. */
+/** Retained records, distinct successful sign-ins, and API events, using inclusive UTC calendar dates. */
 export interface DeploymentStats {
   timezone: "UTC";
   asOf: string;
   loginTrackingStartedAt: string;
+  apiTrackingStartedAt: string;
   periods: {
     id: "day" | "week" | "month" | "allTime";
     from: string | null;
@@ -23,5 +24,8 @@ export interface DeploymentStats {
     uniqueLogins: number;
     posts: number;
     templates: number;
+    apiTokensCreated: number;
+    apiSearches: number;
+    apiPosts: number;
   }[];
 }

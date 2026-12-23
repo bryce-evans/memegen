@@ -33,7 +33,7 @@ before(async () => {
 });
 after(async () => { await sql.end(); await rm(dir, { recursive: true, force: true }); });
 beforeEach(async () => {
-  await sql`truncate users, assets cascade`;
+  await sql`truncate users, assets, api_analytics_events cascade`;
   semanticIds = [];
   const response = await app.request("/api/session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "integration-owner" }) });
   const session: AuthSession = await response.json();
@@ -79,6 +79,11 @@ test("integration search returns app-ranked top k and preserves semantic fallbac
   const fallback = await call("/api/search?q=canine&k=10");
   assert.deepEqual(((await fallback.json()) as IntegrationSearchResult).items.map((item) => item.id), [exact.id]);
   for (const query of ["q=", "q=dog&k=0", "q=dog&k=49", "q=dog&k=1.5"]) assert.equal((await call(`/api/search?${query}`)).status, 400);
+  assert.equal((await call("/api/search?q=unmatched")).status, 200);
+  assert.equal((await app.request("/api/search?q=homer")).status, 401);
+  assert.equal((await call("/api/format?template=Homer%20bushes")).status, 200);
+  const [events] = await sql<{ count: number }[]>`select count(*)::int as count from api_analytics_events where kind = 'search'`;
+  assert.equal(events!.count, 3);
 });
 
 test("format names existing text layers in replacement order, excluding image layers and without creating boxes", async () => {
@@ -129,4 +134,6 @@ test("post rejects layout/upload fields, oversized captions and missing template
   assert.equal((await call("/api/post", { template: "Fixed layout", texts: ["x".repeat(600_000)] })).status, 413);
   const [count] = await sql<{ count: number }[]>`select count(*)::int as count from memes`;
   assert.equal(count!.count, 0);
+  const [events] = await sql<{ count: number }[]>`select count(*)::int as count from api_analytics_events where kind = 'post'`;
+  assert.equal(events!.count, 0);
 });

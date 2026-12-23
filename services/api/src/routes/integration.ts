@@ -54,6 +54,7 @@ export function register(app: ApiApp, sql: Sql, search: TemplateSearch | null, r
     const user = requireUser(c);
     const { q, k } = parse(integrationSearchSchema, c.req.query());
     const page = await browseTemplates(sql, search, user.id, { q, limit: k, offset: 0 });
+    await sql`insert into api_analytics_events (kind) values ('search')`;
     return c.json({ items: page.items.map(summary) } satisfies IntegrationSearchResult);
   });
 
@@ -83,7 +84,7 @@ export function register(app: ApiApp, sql: Sql, search: TemplateSearch | null, r
     const input = parse(createMemeSchema, {
       templateId: template.id, title, ...content, outputAssetId: output.id, post: true,
     });
-    const meme = await createMeme(sql, user, template, input);
+    const meme = await createMeme(sql, user, template, input, "api");
     return c.json({
       meme, url: `${origin}/m/${meme.id}`, imageUrl: `${origin}/storage${meme.outputAsset.contentPath}`,
     } satisfies IntegrationPostResult, 201);

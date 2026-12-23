@@ -156,6 +156,7 @@
 .api-access-create .ui-field {
   flex: 1 1 14rem;
   min-width: 0;
+  margin-bottom: 0;
 }
 .api-access-secret {
   padding: var(--ui-space-4);

@@ -24,6 +24,12 @@ before(async () => {
   await sql`insert into api_access (user_id, token_hash, created_at)
     values (${alice}, ${createHash("sha256").update(legacyToken).digest("hex")}, ${legacyCreatedAt})`;
   await sql.unsafe(await readFile(new URL("../../../db/migrations/025_named_api_tokens.sql", import.meta.url), "utf8"));
+  await sql`drop table api_analytics_events`;
+  await sql`drop function record_api_token_creation()`;
+  await sql`alter table analytics_metadata drop column api_tracking_started_at`;
+  await sql.begin(async (tx) => {
+    await tx.unsafe(await readFile(new URL("../../../db/migrations/026_api_analytics.sql", import.meta.url), "utf8"));
+  });
   app = new Hono<Env>();
   installErrorHandler(app);
   const auth = new HeaderAuthProvider(sql);
@@ -72,6 +78,8 @@ test('migration preserves existing credentials and timestamps', async () => {
   assert.deepEqual(items[0], { id: items[0]!.id, name: 'Existing token', createdAt: legacyCreatedAt.toISOString() });
   assert.match(items[0]!.id, /^[0-9a-f-]{36}$/);
   assert.equal((await app.request('/api/search', { headers: { authorization: `Bearer ${legacyToken}` } })).status, 200);
+  const events = await sql<{ kind: string; happened_at: Date }[]>`select kind, happened_at from api_analytics_events`;
+  assert.deepEqual([...events], [{ kind: "token_created", happened_at: legacyCreatedAt }]);
 });
 
 test('named tokens remain concurrently valid and deletion is owner-only and selective', async () => {

@@ -5,6 +5,8 @@ import { HeaderAuthProvider, type Sql } from "@memegen/server-kit";
 import { freshTestDb } from "@memegen/server-kit/testing";
 import { createApiApp, type ApiApp } from "./app.ts";
 
+const emptyApiEvents = { apiTokensCreated: 0, apiSearches: 0, apiPosts: 0 };
+const emptyApiTotals = { ...emptyApiEvents, activeApiTokenUsers: 0 };
 let sql: Sql;
 let api: ApiApp;
 let adminId: string;
@@ -14,7 +16,7 @@ before(async () => {
 });
 after(async () => { await sql.end(); });
 beforeEach(async () => {
-  await sql`truncate users, assets, daily_user_logins cascade`;
+  await sql`truncate users, assets, daily_user_logins, api_analytics_events cascade`;
   const [admin] = await sql<{ id: string }[]>`insert into users (username, is_admin, created_at)
     values ('analytics_admin', true, '2000-01-01T00:00:00Z') returning id`;
   adminId = admin!.id;
@@ -91,10 +93,10 @@ test("7/30/90 day windows are inclusive, ordered, zero-filled UTC days with stab
     assert.equal(report.timezone, "UTC");
     assert.equal(report.from, day(report.to, 1 - days));
     assert.deepEqual(report.daily, Array.from({ length: days }, (_, index) => ({
-      date: day(report.from, index), uniqueLogins: 0, posts: 0, templates: 0, newUsers: 0, comments: 0,
+      date: day(report.from, index), uniqueLogins: 0, posts: 0, templates: 0, newUsers: 0, comments: 0, ...emptyApiEvents,
     })));
     assert.equal(report.loginTrackingStartedAt, initial.loginTrackingStartedAt);
-    assert.deepEqual(report.totals, { users: 1, posts: 0, templates: 0, drafts: 0, comments: 0, storageBytes: 0 });
+    assert.deepEqual(report.totals, { users: 1, posts: 0, templates: 0, drafts: 0, comments: 0, storageBytes: 0, ...emptyApiTotals });
   }
   for (const days of ["0", "8", "365", "-7", "7.0", "nope"]) {
     assert.equal((await api.request(`/api/admin/analytics?days=${days}`, { headers: { "x-user-id": adminId } })).status, 400);
@@ -130,9 +132,9 @@ test("UTC boundaries use publication time; retained totals include old content a
     (${day(to, -6)}::date, ${owner!.id}),
     (${day(to, 1)}::date, ${owner!.id})`;
   const report = await analytics(7);
-  assert.deepEqual(report.daily.at(-1), { date: to, uniqueLogins: 0, posts: 1, templates: 1, newUsers: 0, comments: 0 });
-  assert.deepEqual(report.daily.at(-2), { date: yesterday, uniqueLogins: 0, posts: 0, templates: 1, newUsers: 1, comments: 1 });
-  assert.deepEqual(report.totals, { users: 2, posts: 2, templates: 3, drafts: 1, comments: 1, storageBytes: 123 });
+  assert.deepEqual(report.daily.at(-1), { date: to, uniqueLogins: 0, posts: 1, templates: 1, newUsers: 0, comments: 0, ...emptyApiEvents });
+  assert.deepEqual(report.daily.at(-2), { date: yesterday, uniqueLogins: 0, posts: 0, templates: 1, newUsers: 1, comments: 1, ...emptyApiEvents });
+  assert.deepEqual(report.totals, { users: 2, posts: 2, templates: 3, drafts: 1, comments: 1, storageBytes: 123, ...emptyApiTotals });
   assert.deepEqual((await analytics(90)).totals, report.totals);
   assert.equal(report.daily.reduce((sum, row) => sum + row.posts, 0), 1);
   assert.equal(report.daily[0]!.uniqueLogins, 1);
@@ -146,7 +148,7 @@ test("content deletion reduces retained totals and daily counts while deleted ac
   const [comment] = await sql<{ id: string }[]>`insert into comments (body, meme_id, author_id)
     values ('Delete me', ${f.meme}, ${ownerId}) returning id`;
   const before = await analytics(7);
-  assert.deepEqual(before.totals, { users: 2, posts: 1, templates: 1, drafts: 0, comments: 1, storageBytes: 123 });
+  assert.deepEqual(before.totals, { users: 2, posts: 1, templates: 1, drafts: 0, comments: 1, storageBytes: 123, ...emptyApiTotals });
   for (const path of [`/api/comments/${comment!.id}`, `/api/memes/${f.meme}`, `/api/templates/${f.template}`]) {
     const response = await api.request(path, { method: "DELETE", headers: { "x-user-id": adminId } });
     assert.equal(response.status, 204, await response.clone().text());
@@ -156,7 +158,54 @@ test("content deletion reduces retained totals and daily counts while deleted ac
   const removed = await api.request(`/api/admin/users/${ownerId}`, { method: "DELETE", headers: { "x-user-id": adminId } });
   assert.equal(removed.status, 204, await removed.clone().text());
   const report = await analytics(7);
-  assert.deepEqual(report.totals, { users: 1, posts: 0, templates: 0, drafts: 0, comments: 0, storageBytes: 0 });
-  assert.deepEqual(report.daily.at(-1), { date: to, uniqueLogins: 1, posts: 0, templates: 0, newUsers: 0, comments: 0 });
+  assert.deepEqual(report.totals, { users: 1, posts: 0, templates: 0, drafts: 0, comments: 0, storageBytes: 0, ...emptyApiTotals });
+  assert.deepEqual(report.daily.at(-1), { date: to, uniqueLogins: 1, posts: 0, templates: 0, newUsers: 0, comments: 0, ...emptyApiEvents });
   assert.equal(report.loginTrackingStartedAt, before.loginTrackingStartedAt);
+});
+
+test("API events use UTC days and exclude future timestamps without losing older lifetime counts", async () => {
+  const initial = await analytics(7);
+  const [metadata] = await sql<{ started: Date }[]>`select api_tracking_started_at as started from analytics_metadata`;
+  assert.equal(initial.apiTrackingStartedAt, metadata!.started.toISOString());
+  const timestamps = [
+    `${initial.to}T00:00:00Z`,
+    `${initial.to}T00:00:00+00:01`,
+    `${initial.from}T00:00:00Z`,
+    `${initial.from}T00:00:00+00:01`,
+    `${day(initial.to, 1)}T00:00:00Z`,
+  ];
+  for (const happenedAt of timestamps) {
+    for (const kind of ["token_created", "search", "post"]) {
+      await sql`insert into api_analytics_events (kind, happened_at) values (${kind}, ${happenedAt})`;
+    }
+  }
+  const report = await analytics(7);
+  for (const key of ["apiTokensCreated", "apiSearches", "apiPosts"] as const) {
+    assert.equal(report.totals[key], 4);
+    assert.equal(report.daily[0]![key], 1);
+    assert.equal(report.daily.at(-1)![key], 1);
+    assert.equal(report.daily.at(-2)![key], 1);
+    assert.equal(report.daily.reduce((sum, bucket) => sum + bucket[key], 0), 3);
+    assert.equal((await analytics(30)).daily.reduce((sum, bucket) => sum + bucket[key], 0), 4);
+  }
+});
+
+test("token creations survive revocation and account deletion while active owners deduplicate", async () => {
+  const owner = await login("token_owner");
+  const secondOwner = await login("second_token_owner");
+  const tokens = await sql<{ id: string }[]>`insert into api_access (user_id, name, token_hash) values
+    (${owner}, 'First', ${"a".repeat(64)}), (${owner}, 'Second', ${"b".repeat(64)}),
+    (${secondOwner}, 'Third', ${"c".repeat(64)}) returning id`;
+  let report = await analytics();
+  assert.equal(report.totals.apiTokensCreated, 3);
+  assert.equal(report.totals.activeApiTokenUsers, 2);
+  await sql`delete from api_access where id = ${tokens[0]!.id}`;
+  assert.equal((await analytics()).totals.activeApiTokenUsers, 2);
+  await sql`delete from users where id = ${owner}`;
+  report = await analytics();
+  assert.equal(report.totals.apiTokensCreated, 3);
+  assert.equal(report.totals.activeApiTokenUsers, 1);
+  assert.equal(report.daily.at(-1)!.apiTokensCreated, 3);
+  await sql`delete from api_access where user_id = ${secondOwner}`;
+  assert.equal((await analytics()).totals.activeApiTokenUsers, 0);
 });

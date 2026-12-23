@@ -1,4 +1,4 @@
-import { signIn } from "./helpers.ts";
+import { fixture, signIn } from "./helpers.ts";
 import { expect, scoped, test } from "./test.ts";
 
 test("development documentation is directly readable before sign-in, including section navigation", async ({ page }) => {
@@ -103,7 +103,12 @@ test("documentation tabs render only their section and unknown anchors fall back
   await page.reload();
   await expect(page.getByTestId("docs-setup")).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
-  const panels = ["overview", "interfaces", "architecture", "requirements", "setup", "commands", "settings", "production", "section-feedback"];
+  await page.getByTestId("docs-setup-library-guide").click();
+  await expect(page).toHaveURL(/\/docs\?source=welcome#library$/);
+  await expect(page.getByTestId("docs-library")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId("docs-setup")).toBeVisible();
+  const panels = ["overview", "interfaces", "library", "architecture", "requirements", "setup", "commands", "settings", "production", "section-feedback"];
   for (const selected of panels) {
     const id = selected === "section-feedback" ? "feedback" : selected;
     await page.getByTestId(`docs-link-${id}`).click();
@@ -146,6 +151,85 @@ test("documentation subsection links expand matching navigation and survive relo
   await page.getByTestId("docs-link-settings").click();
   await expect(page.getByTestId("docs-interfaces")).toHaveCount(0);
   await expect(page.getByTestId("docs-link-interfaces")).toHaveAttribute("aria-expanded", "false");
+  await page.getByTestId("docs-link-library").click();
+  await expect(page.getByTestId("docs-section-library-catalog")).toBeInViewport();
+  await expect(page.getByTestId("docs-link-library")).toHaveAttribute("aria-expanded", "true");
+  await page.getByTestId("docs-link-library-ratings").click();
+  await expect(page).toHaveURL(/\/docs\?source=planning#library-ratings$/);
+  await expect(page.getByTestId("docs-section-library-ratings")).toBeInViewport();
+  await page.getByTestId("docs-link-library-filtering").click();
+  await page.reload();
+  await expect(page.getByTestId("docs-section-library-filtering")).toBeInViewport();
+  await expect(page.getByTestId("docs-link-library-filtering")).toHaveAttribute("aria-current", "location");
+  await page.getByTestId("docs-link-overview").click();
+  await expect(page.getByTestId("docs-library")).toHaveCount(0);
+  await expect(page.getByTestId("docs-subsections-library")).toHaveCount(0);
+});
+
+test("rating examples keep restricted media pixelated, including while loading and on failure", async ({ page }) => {
+  let releaseImage!: () => void;
+  const imageGate = new Promise<void>((resolve) => { releaseImage = resolve; });
+  let rejectRestricted = false;
+  await page.context().route("https://i.imgflip.com/**", (route) => route.fulfill({ path: fixture("still.png"), contentType: "image/png" }));
+  await page.context().route("https://raw.githubusercontent.com/jacebrowning/memegen/**", (route) => route.fulfill({ path: fixture("still.png"), contentType: "image/png" }));
+  await page.context().route("https://cdn.magicmeme.com/templates/adonitology.jpg", async (route) => {
+    await imageGate;
+    if (rejectRestricted) return route.abort();
+    await route.fulfill({ path: fixture("still.png"), contentType: "image/png" });
+  });
+  await page.goto("/docs#library-ratings", { waitUntil: "domcontentloaded" });
+  const restricted = page.getByTestId("docs-risk-example-5");
+  const canvas = page.getByTestId("docs-risk-pixelated");
+  const originalImages = () => restricted.evaluate((element) => element.querySelectorAll("img").length);
+  await expect(restricted).toBeVisible();
+  expect(await originalImages()).toBe(0);
+  await expect(canvas).toBeHidden();
+  releaseImage();
+  await expect(canvas).toHaveAttribute("data-ready", "true");
+  await expect(canvas).toBeVisible();
+  const protection = () => canvas.evaluate((element) => {
+    const image = element as HTMLCanvasElement;
+    return {
+      lowResolution: Math.max(image.width, image.height) <= 24,
+      enlarged: image.getBoundingClientRect().width > image.width * 4,
+      pixelated: getComputedStyle(image).imageRendering === "pixelated",
+    };
+  });
+  expect(await protection()).toEqual({ lowResolution: true, enlarged: true, pixelated: true });
+  await page.getByTestId("docs-risk-link-5").hover();
+  await page.getByTestId("docs-risk-link-5").focus();
+  expect(await originalImages()).toBe(0);
+  expect(await protection()).toEqual({ lowResolution: true, enlarged: true, pixelated: true });
+  for (let rating = 1; rating <= 4; rating++) {
+    const image = page.getByTestId(`docs-risk-image-${rating}`);
+    await image.scrollIntoViewIfNeeded();
+    await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBe(640);
+    await expect(page.getByTestId(`docs-risk-link-${rating}`)).toHaveAttribute("target", "_blank");
+  }
+  const [ordinaryOriginal] = await Promise.all([
+    page.waitForEvent("popup"),
+    page.getByTestId("docs-risk-image-1").click(),
+  ]);
+  await expect(ordinaryOriginal).toHaveURL("https://i.imgflip.com/t2sg.jpg");
+  await ordinaryOriginal.close();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await restricted.scrollIntoViewIfNeeded();
+  expect(await protection()).toEqual({ lowResolution: true, enlarged: true, pixelated: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const [restrictedOriginal] = await Promise.all([
+    page.waitForEvent("popup"),
+    canvas.click(),
+  ]);
+  await expect(restrictedOriginal).toHaveURL("https://cdn.magicmeme.com/templates/adonitology.jpg");
+  await restrictedOriginal.close();
+  expect(await originalImages()).toBe(0);
+
+  rejectRestricted = true;
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(restricted).toContainText("Preview unavailable");
+  await expect(canvas).toBeHidden();
+  expect(await originalImages()).toBe(0);
+  await expect(page.getByTestId("docs-risk-link-5")).toBeVisible();
 });
 
 for (const width of [1280, 390]) {

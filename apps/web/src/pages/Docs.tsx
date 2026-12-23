@@ -1,7 +1,8 @@
-import { AppShell, Dropdown, Icon, LinkButton, NavItem, NavList, PageHeader, Panel, Sidebar, SidebarSection, Stack, Text, useNarrowScreen } from "@memegen/ui";
-import { Fragment, useEffect } from "react";
+import { AppShell, CardTitle, Dropdown, Icon, LinkButton, NavItem, NavList, PageHeader, Panel, Sidebar, SidebarSection, Stack, Text, useNarrowScreen } from "@memegen/ui";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
+import allTheThings from "../assets/all-the-things.webp";
 import datBoi from "../assets/intro/dat-boi.png";
 import "../styles/docs.css";
 
@@ -13,6 +14,15 @@ interface DocsSection {
 
 const sections: readonly DocsSection[] = [
   { id: "overview", label: "Overview" },
+  {
+    id: "library",
+    label: "Library",
+    subsections: [
+      ["library-catalog", "Catalog Overview"],
+      ["library-ratings", "Risk Ratings"],
+      ["library-filtering", "Browsing and Filtering"],
+    ],
+  },
   {
     id: "interfaces",
     label: "Interfaces",
@@ -27,29 +37,29 @@ const sections: readonly DocsSection[] = [
     id: "requirements",
     label: "Requirements",
     subsections: [
-      ["requirements-server", "Server sizing"],
-      ["requirements-storage", "Storage and database"],
-      ["requirements-costs", "Costs and services"],
+      ["requirements-server", "Server Sizing"],
+      ["requirements-storage", "Storage and Database"],
+      ["requirements-costs", "Costs and Services"],
     ],
   },
-  { id: "setup", label: "Local setup" },
-  { id: "commands", label: "Everyday commands" },
+  { id: "setup", label: "Local Setup" },
+  { id: "commands", label: "Everyday Commands" },
   {
     id: "settings",
     label: "Settings",
     subsections: [
-      ["mode", "Deployment mode"],
+      ["mode", "Deployment Mode"],
       ["authentication", "Authentication and OIDC"],
-      ["storage", "Media storage"],
-      ["search", "Semantic template search"],
-      ["flags", "Flags and content reports"],
+      ["storage", "Media Storage"],
+      ["search", "Semantic Template Search"],
+      ["flags", "Flags and Content Reports"],
       ["aiAgent", "AI Agent Provider"],
       ["aiImage", "AI Image Generator"],
-      ["integrations", "Integrations and services"],
+      ["integrations", "Integrations and Services"],
     ],
   },
-  { id: "production", label: "Production checklist" },
-  { id: "feedback", label: "Verify feedback" },
+  { id: "production", label: "Production Checklist" },
+  { id: "feedback", label: "Verify Feedback" },
 ];
 
 function DocsSidebar({ section, anchor }: { section: DocsSection; anchor: string }) {
@@ -130,6 +140,69 @@ function Setting({ name, children }: { name: string; children: ReactNode }) {
   return <Text className="docs-setting"><strong>{name}</strong> — {children}</Text>;
 }
 
+const exampleMedia = {
+  "3 Spiderman Pointing": "https://i.imgflip.com/3igo27.png",
+  "Actual Advice Mallard": "https://i.imgflip.com/t2sg.jpg",
+  "Doge": "https://raw.githubusercontent.com/jacebrowning/memegen/a8b34146192d9a8fccc9f0d57b73aa947cbdd72d/templates/doge/default.jpg",
+  "Drake Hotline Bling": "https://i.imgflip.com/30b1gx.jpg",
+  "10 Guy": "https://raw.githubusercontent.com/jacebrowning/memegen/a8b34146192d9a8fccc9f0d57b73aa947cbdd72d/templates/tenguy/default.jpg",
+  "Always Has Been": "https://raw.githubusercontent.com/jacebrowning/memegen/a8b34146192d9a8fccc9f0d57b73aa947cbdd72d/templates/astronaut/default.png",
+  "1950s Middle Finger": "https://i.imgflip.com/2knl.jpg",
+  "Dating Site Murderer": "https://raw.githubusercontent.com/jacebrowning/memegen/a8b34146192d9a8fccc9f0d57b73aa947cbdd72d/templates/dsm/default.jpg",
+  "adonitology": "https://cdn.magicmeme.com/templates/adonitology.jpg",
+};
+
+function ExampleLink({ name }: { name: keyof typeof exampleMedia }) {
+  return <CardTitle as="a" href={exampleMedia[name]} target="_blank" rel="noopener noreferrer" className="docs-inline-example" data-testid="docs-inline-example">{name}</CardTitle>;
+}
+
+function RiskExample({ rating, title, children }: { rating: number; title: keyof typeof exampleMedia; children: ReactNode }) {
+  const src = exampleMedia[title];
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const pixelated = rating === 5;
+  useEffect(() => {
+    if (!pixelated) return;
+    const image = new Image();
+    image.referrerPolicy = "no-referrer";
+    image.onload = () => {
+      const canvas = canvasRef.current;
+      const context = canvas?.getContext("2d");
+      if (!canvas || !context) {
+        setStatus("error");
+        return;
+      }
+      // Never attach the original image: only a heavily downsampled canvas reaches the page.
+      const scale = 24 / Math.max(image.naturalWidth, image.naturalHeight);
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      setStatus("ready");
+    };
+    image.onerror = () => setStatus("error");
+    image.src = src;
+    return () => {
+      image.onload = null;
+      image.onerror = null;
+    };
+  }, [pixelated, src]);
+  return (
+    <Stack className="docs-risk-example" data-testid={`docs-risk-example-${rating}`}>
+      {children}
+      <CardTitle as="a" href={src} target="_blank" rel="noopener noreferrer" className="docs-risk-preview docs-risk-link" data-testid={`docs-risk-link-${rating}`}>
+        {pixelated ? (
+          <canvas ref={canvasRef} className="docs-risk-pixelated" role="img" aria-label={`${title} — pixelated rating-5 preview`} hidden={status !== "ready"} data-testid="docs-risk-pixelated" data-ready={status === "ready"} />
+        ) : (
+          <img src={src} alt={title} loading="lazy" referrerPolicy="no-referrer" hidden={status === "error"} onLoad={() => setStatus("ready")} onError={() => setStatus("error")} data-testid={`docs-risk-image-${rating}`} />
+        )}
+        {status === "error" && <Text as="span" tone="muted">Preview unavailable</Text>}
+        {pixelated && status === "loading" && <Text as="span" tone="muted">Loading pixelated preview…</Text>}
+        <Text as="span">{title}</Text>
+      </CardTitle>
+    </Stack>
+  );
+}
+
 /** Curated public instructions only: never read environment values or deployment status here. */
 export default function Docs({ header, children }: { header: ReactNode; children?: ReactNode }) {
   const { pathname, search, hash, key } = useLocation();
@@ -191,8 +264,68 @@ POST /api/post`}</Commands>
         </Stack>
       </Stack>}
 
+      {section.id === "library" && <Stack data-testid="docs-library">
+        <PageHeader title="Library: 1000+ templates" />
+        <Stack gap="sm">
+          <Panel variant="inset" id="library-catalog" className="docs-section docs-library-catalog" data-testid="docs-section-library-catalog">
+            <span className="docs-library-art" aria-hidden="true">
+              <img src={allTheThings} alt="" draggable={false} width={338} height={287} data-testid="docs-library-all-the-things" />
+            </span>
+            <PageHeader level={2} title="Catalog Overview" />
+            <Text>The compendium is the complete list of <strong>1,452 reusable meme templates</strong> in <code>library/MANIFEST.json</code>, from Doge and Success Kid to Drake Hotline Bling and Galaxy Brain. Browse the full list in the standalone library preview before importing templates.</Text>
+            <Text>The catalog includes <strong>694 comment layouts, 514 impact layouts, 196 label layouts, 43 subtitle layouts, and 5 editable panel packs</strong>. Each entry provides:</Text>
+            <Text as="ul" className="docs-list">
+              <Text as="li"><strong>Name and identifier:</strong> the template’s display title and stable catalog slug.</Text>
+              <Text as="li"><strong>Media and source:</strong> a link to the original image or GIF and a provenance link, with an optional remote image preview.</Text>
+              <Text as="li"><strong>Search tags:</strong> subjects, characters, formats, and other keywords for finding the template.</Text>
+              <Text as="li"><strong>Risk rating and reasons:</strong> an editorial score from 1 to 5 plus descriptive tags explaining its content or context.</Text>
+              <Text as="li"><strong>Layout and default captions:</strong> editable placeholder text and its placement, with applicable font, styling, and animation-timing settings. Panel packs provide crop regions, panel order, and captions, plus extra image choices where available.</Text>
+            </Text>
+            <Text>The catalog total is not your installation’s template count: imports depend on enabled sources, risk cutoff, and media availability, while uploaded templates and variations can add more. Source links record provenance, not permission to redistribute media.</Text>
+          </Panel>
+          <Panel variant="inset" id="library-ratings" className="docs-section" data-testid="docs-section-library-ratings">
+            <PageHeader level={2} title="Risk Ratings" />
+            <Text>Each entry has an editorial score from 1 to 5 and separate rating-reason tags. Most templates are office-appropriate in the 1-3 range.</Text>
+            <RiskExample rating={1} title="Actual Advice Mallard">
+              <Text><strong>1. Family Friendly:</strong> 458 templates. Child-appropriate content. Examples: <ExampleLink name="3 Spiderman Pointing" /> and <ExampleLink name="Actual Advice Mallard" />. Typical reasons include <code>child-friendly</code>, <code>cartoon</code>, and <code>animal</code>.</Text>
+            </RiskExample>
+            <RiskExample rating={2} title="Drake Hotline Bling">
+              <Text><strong>2. General Audience:</strong> 718 templates. Mild language, humor, or innuendo. Examples: <ExampleLink name="Doge" /> and <ExampleLink name="Drake Hotline Bling" />, rated for <code>general-audience</code> and <code>reaction</code> respectively.</Text>
+            </RiskExample>
+            <RiskExample rating={3} title="10 Guy">
+              <Text><strong>3. Mature Themes:</strong> 205 templates. Politics, smoking, drugs, or other mature context. Examples: <ExampleLink name="10 Guy" /> (<code>drugs</code>) and <ExampleLink name="Always Has Been" /> (<code>violence</code>, <code>weapon</code>).</Text>
+            </RiskExample>
+            <RiskExample rating={4} title="Dating Site Murderer">
+              <Text><strong>4. Strong Themes:</strong> 60 templates. Offensive content, bad language, strong suggestiveness, or realistic violence. Examples: <ExampleLink name="1950s Middle Finger" /> (<code>language</code>) and <ExampleLink name="Dating Site Murderer" /> (<code>review-needed</code>).</Text>
+            </RiskExample>
+            <RiskExample rating={5} title="adonitology">
+              <Text><strong>5. Not Appropriate.</strong> 11 templates. The guideline covers explicit sex, nudity, or gore; some entries are conservatively held here pending review. These entries are primarily retained as an editorial blocklist of content inappropriate for memegen. They are not recommended for use. A 5 rating is material that is simply not appropriate for most audiences. Example: <ExampleLink name="adonitology" /> is rated for <code>nudity</code>. Preview pixelated for this audience, view original at your own risk.</Text>
+            </RiskExample>
+            <Text><strong>Work view includes ratings 1–3: 1,381 catalog entries.</strong> It means potentially appropriate, not guaranteed safe for every workplace. Individual editorial scores override broad category guidelines; reason tags do not automatically set a score. <code>review-needed</code> means unresolved context, not confirmed explicit imagery. Ratings are not exhaustive visual certification and do not rate users’ newly written captions.</Text>
+          </Panel>
+          <Panel variant="inset" id="library-filtering" className="docs-section" data-testid="docs-section-library-filtering">
+            <PageHeader level={2} title="Browsing and Filtering" />
+            <Text>From the repository root, start the development-only, loopback preview:</Text>
+            <Commands>{`./run.sh config/dev.env library serve`}</Commands>
+            <Text>Open <code>http://127.0.0.1:8088/</code>. Browsing does not seed the database or save image files. Alternatively, open <code>library/index.html</code> and choose the neighboring <code>MANIFEST.json</code> for offline metadata browsing.</Text>
+            <Text as="ul" className="docs-list">
+              <Text as="li"><strong>Risk:</strong> defaults to <strong>Work view (1–3)</strong>. Choose an exact score or <strong>All ratings</strong> to inspect excluded entries.</Text>
+              <Text as="li"><strong>Rating tag:</strong> select an exact reason such as <code>politics</code>, <code>language</code>, or <code>review-needed</code>.</Text>
+              <Text as="li"><strong>Template tag:</strong> type or choose an exact subject or collection tag. Matching ignores case and surrounding whitespace. Use <code>oldschool</code> with <strong>All ratings</strong> to explore the classic collection regardless of its risk scores.</Text>
+              <Text as="li"><strong>Layout:</strong> choose <code>impact</code>, <code>comment</code>, <code>subtitle</code>, <code>labels</code>, or <code>panels</code>. For example, <code>panels</code> with search text <code>Galaxy Brain</code> finds its editable pack.</Text>
+              <Text as="li"><strong>Search:</strong> case-insensitive text matching across titles, slugs, template tags, rating reasons, and default captions. All filters combine; clear restrictive filters when no results appear.</Text>
+            </Text>
+            <Text>Uncheck <strong>Load remote image previews</strong> for metadata-only browsing. <strong>Show placeholder text</strong> on a card renders its default captions; this needs the local server and, for media captions, fonts from <code>library download</code>.</Text>
+            <Text><strong>Choose What Gets Seeded</strong></Text>
+            <Text>Gallery filters only change the preview. To change imports, set <code>SEED_MAX_RISK</code> in your configuration to an integer from 1 to 5, then rerun <code>seed</code>. The default <code>SEED_MAX_RISK=3</code> admits scores 1–3; <code>1</code> admits only score 1, and <code>5</code> admits every score.</Text>
+            <Commands>{`./run.sh config/dev.env seed`}</Commands>
+            <Text>Reseeding preserves existing IDs, media, and saved memes. Lowering the ceiling unlists over-ceiling managed templates; it does not delete them, block direct links, or moderate existing posts. The main app searches imported templates by name and tags; the standalone preview’s risk controls are not app-wide content filters.</Text>
+          </Panel>
+        </Stack>
+      </Stack>}
+
       {section.id === "architecture" && <Stack data-testid="docs-architecture">
-        <PageHeader title="Architecture and service ports" />
+        <PageHeader title="Architecture and Service Ports" />
         <Stack gap="sm">
           <Text>The React app renders previews and exports in your browser. Integration generation uses the same renderer in sandboxed Chrome on the API host; Node never decodes or encodes frames.</Text>
           <Text><code>apps/web</code> uses <code>@memegen/ui</code> and <code>packages/render</code>. Shared contracts, layout, and limits live in <code>packages/shared</code>; configuration, authentication, Postgres, and migrations in <code>packages/server-kit</code>.</Text>
@@ -205,11 +338,11 @@ POST /api/post`}</Commands>
       </Stack>}
 
       {section.id === "requirements" && <Stack data-testid="docs-requirements">
-        <PageHeader title="Deployment requirements and budget" />
+        <PageHeader title="Deployment Requirements and Budget" />
         <Stack gap="sm">
           <Text tone="muted">Suggested starting sizes; adjust after measuring your workload.</Text>
           <Panel variant="inset" id="requirements-server" className="docs-section" data-testid="docs-section-requirements-server">
-            <PageHeader level={2} title="Server sizing" />
+            <PageHeader level={2} title="Server Sizing" />
             <Text as="ul" className="docs-list">
               <Text as="li">Linux host for long-running <code>Node.js 24.2+</code> processes; Bun for builds and API rendering.</Text>
               <Text as="li">Start with <strong>2 vCPUs, 4 GB RAM, and 40 GB SSD</strong> for low traffic, local PostgreSQL, browser-side creation, and search disabled.</Text>
@@ -217,7 +350,7 @@ POST /api/post`}</Commands>
             </Text>
           </Panel>
           <Panel variant="inset" id="requirements-storage" className="docs-section" data-testid="docs-section-requirements-storage">
-            <PageHeader level={2} title="Storage and database" />
+            <PageHeader level={2} title="Storage and Database" />
             <Text as="ul" className="docs-list">
               <Text as="li">Dedicated PostgreSQL 14+ database, local or managed; choose a supported release and keep access private.</Text>
               <Text as="li">Durable local media volume or S3-compatible bucket. Reserve space for the OS, app, browser, database, media growth, and snapshot work.</Text>
@@ -225,7 +358,7 @@ POST /api/post`}</Commands>
             </Text>
           </Panel>
           <Panel variant="inset" id="requirements-costs" className="docs-section" data-testid="docs-section-requirements-costs">
-            <PageHeader level={2} title="Costs and required services" />
+            <PageHeader level={2} title="Costs and Required Services" />
             <Text as="ul" className="docs-list">
               <Text as="li">At time of writing, roughly <strong>US$25/month</strong> for a 2-vCPU/4-GB VM or <strong>US$50/month</strong> for 4 vCPUs/8 GB. VM-only prices and included disk vary by provider and region.</Text>
               <Text as="li">Add managed database, storage/requests, backups, domain, identity/feedback, and egress charges. 100,000 downloads averaging 5 MB use ~500 GB of transfer.</Text>
@@ -237,7 +370,7 @@ POST /api/post`}</Commands>
       </Stack>}
 
       {section.id === "setup" && <Stack data-testid="docs-setup">
-        <PageHeader title="Local setup: clone → configure → seed → start" />
+        <PageHeader title="Local Setup: Clone → Configure → Seed → Start" />
         <Stack gap="sm">
           <Commands highlight>{`git clone https://github.com/bryce-evans/memegen.git
 cd memegen`}</Commands>
@@ -260,13 +393,24 @@ TEST_DATABASE_URL=postgres://postgres@localhost:5432/memegen_test
 E2E_DATABASE_URL=postgres://postgres@localhost:5432/memegen_e2e
 SNAPSHOT_TEST_DATABASE_URL=postgres://postgres@localhost:5432/memegen_snapshot_test`}</Commands>
           <Text>Keep all four database names distinct. Tests recreate their dedicated databases: never use production credentials or application data in a test URL. Keep secrets out of committed files.</Text>
-          <Commands highlight>{`./run.sh config/dev.env setup
-./run.sh config/dev.env library download
-bunx playwright install chromium
-./run.sh config/dev.env seed
-./run.sh config/dev.env dev`}</Commands>
-          <Text><code>setup</code> installs dependencies, creates databases, and migrates. <code>library download</code> fetches pinned originals/fonts; <code>seed</code> imports templates and sample content. Linux may need <code>bunx playwright install --with-deps chromium</code>.</Text>
-          <Text><code>SEED_MAX_RISK=3</code> includes ratings 1–3. Re-seeding preserves existing imports and IDs. Source availability does not grant redistribution rights.</Text>
+          <Commands highlight>{`./run.sh config/dev.env setup`}</Commands>
+          <Text><code>setup</code> installs dependencies, creates databases, and applies migrations.</Text>
+          <PageHeader level={2} title="Set Up the Library" />
+          <Text>Keep these library settings in <code>config/dev.env</code>. The checkout provides pinned originals and fonts; the manifest supplies the full catalog. Choose a <code>SEED_MAX_RISK</code> ceiling from 1 to 5 before importing: the default below includes ratings 1–3.</Text>
+          <Commands highlight>{`SEED_TEMPLATES_FROM=demo/jacebrowning-memegen
+SEED_TEMPLATE_MANIFEST=library/MANIFEST.json
+SEED_MAX_RISK=3`}</Commands>
+          <Commands highlight>{`./run.sh config/dev.env library download
+bunx playwright install chromium`}</Commands>
+          <Text><code>library download</code> fetches the pinned checkout and fonts. Chromium is needed to import editable panel packs and render sample content. On Linux, use <code>bunx playwright install --with-deps chromium</code> if browser system libraries are missing.</Text>
+          <Text>Optionally inspect the catalog before seeding:</Text>
+          <Commands highlight>{`./run.sh config/dev.env library serve`}</Commands>
+          <Text>Open <code>http://127.0.0.1:8088/</code> to preview templates and filter ratings, tags, or layouts. Preview filters do not change your import cutoff. Press Ctrl+C to stop the preview, then import:</Text>
+          <Commands highlight>{`./run.sh config/dev.env seed`}</Commands>
+          <Text><code>seed</code> imports allowed templates, downloads remaining manifest media, and creates any configured sample content. Re-running it preserves existing imports and IDs. Lowering the risk ceiling unlists affected managed templates rather than deleting saved memes. Source availability does not grant redistribution rights.</Text>
+          <LinkButton as={Link} to={{ pathname, search, hash: "#library" }} variant="quiet" data-testid="docs-setup-library-guide">Library Catalog, Ratings, and Filters</LinkButton>
+          <PageHeader level={2} title="Start the App" />
+          <Commands highlight>{`./run.sh config/dev.env dev`}</Commands>
           <Text>Open <code>http://localhost:5173</code> and sign in with any username. <code>AUTH_MODE=dev</code> allows passwordless impersonation: trusted local use only. With <code>SEED_SAMPLE=true</code>, <code>bae</code> is an admin.</Text>
           <Text>Press Ctrl+C to stop. Next time, start Postgres and run <code>dev</code> without reseeding. Uploads live in <code>.data/storage</code>; downloaded sources in <code>demo/</code>.</Text>
           <Text><code>SEARCH_ENABLED=false</code> skips the initial ~600 MB search download; name/tag search still works. No AI key is needed.</Text>
@@ -274,7 +418,7 @@ bunx playwright install chromium
       </Stack>}
 
       {section.id === "commands" && <Stack data-testid="docs-commands">
-        <PageHeader title="Everyday commands and tests" />
+        <PageHeader title="Everyday Commands and Tests" />
         <Stack gap="sm">
           <Commands>{`./run.sh config/dev.env dev
 ./run.sh config/dev.env migrate
@@ -297,10 +441,10 @@ bunx playwright install chromium
       </Stack>}
 
       {section.id === "settings" && <Stack data-testid="docs-settings">
-        <PageHeader title="Major settings and their boundaries" />
+        <PageHeader title="Major Settings and Their Boundaries" />
         <Stack gap="sm">
           <Panel variant="inset" id="mode" className="docs-section" data-testid="docs-section-mode">
-            <PageHeader level={2} title="Deployment mode" />
+            <PageHeader level={2} title="Deployment Mode" />
               <Text><code>MODE=dev</code> enables local tools and this guide. <code>MODE=prod</code> omits the guide from the web build and returns 404 for <code>/docs</code>. Rebuild whenever <code>MODE</code> changes.</Text>
               <Text>Locally, set <code>MODE=dev</code> in <code>config/dev.env</code> and run <code>./run.sh config/dev.env dev</code>. For deployment, copy <code>config/prod.env.example</code> to a private file, keep <code>MODE=prod</code>, configure services, then run <code>deployment</code>, <code>setup</code>, and <code>start</code> with that file. <code>start</code> rebuilds the client.</Text>
               <Text>Production rejects dev authentication, sample seeding, reset, and tests. Configure OIDC, HTTPS, a dedicated database, strong <code>INTERNAL_TOKEN</code>, durable storage, and verified feedback using the Production checklist.</Text>
@@ -313,38 +457,38 @@ bunx playwright install chromium
           <Setting name="Database and roles">DATABASE_URL is application data; TEST_DATABASE_URL, E2E_DATABASE_URL, and SNAPSHOT_TEST_DATABASE_URL must target separate disposable databases. Migrations in db/migrations are append-only. OIDC accounts are keyed by verified issuer + subject, never auto-linked by username/email. New users are not admins; a trusted database operator grants the local role. Follow docs/OPERATIONS.md for deliberate existing-account linking.</Setting>
           </Panel>
           <Panel variant="inset" id="storage" className="docs-section" data-testid="docs-section-storage">
-            <PageHeader level={2} title="Media storage" />
+            <PageHeader level={2} title="Media Storage" />
               <Text>Storage retains immutable uploaded and rendered media. STORAGE_PROVIDER=local writes to LOCAL_STORAGE_DIR (default .data/storage). For deployment, set an explicit directory on a durable, writable, backed-up volume; do not rely on an ephemeral container filesystem.</Text>
               <Text>Alternatively select STORAGE_PROVIDER=s3, provision a bucket, and set S3_BUCKET and S3_REGION. S3_ENDPOINT supports compatible services such as R2 or MinIO. Configure an AWS role/default credentials or both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY; never only one explicit credential. Keep credentials server-side.</Text>
               <Text>Run <code>deployment</code>, restart, and verify an image upload/download. Back up PostgreSQL and media; test restore. Changing providers leaves existing assets with their original provider. Unlisted media remains accessible by direct link.</Text>
           <Setting name="Upload caps">MAX_UPLOAD_BYTES defaults to 20 MB. MAX_IMAGE_DIMENSION defaults to 4096 px, MAX_GIF_DIMENSION to 1024 px, and MAX_VIDEO_DIMENSION to 1920 px (longest edge). MAX_GIF_FRAMES defaults to 500 and MAX_VIDEO_FRAMES to 1800. Shared defaults are prechecked by the browser and enforced by storage on every write, including rendered output.</Setting>
           </Panel>
           <Panel variant="inset" id="search" className="docs-section" data-testid="docs-section-search">
-            <PageHeader level={2} title="Semantic template search" />
+            <PageHeader level={2} title="Semantic Template Search" />
               <Text>Optional semantic search finds template images by their content and identifies visually similar uploads. Set SEARCH_ENABLED=true and start the runner to launch the CLIP/FAISS sidecar on SEARCH_PORT (default 4002). Its first start downloads roughly 600 MB; persist SEARCH_DATA_DIR (default .data/search) for the model and embedding cache.</Text>
               <Text><code>SEARCH_MODEL</code> selects a compatible transformers.js CLIP export; <code>SEARCH_URL</code> selects a separate sidecar. Keep it private with the API's internal token. Verify a natural-language query or duplicate-image lookup after startup.</Text>
               <Text><code>SEARCH_ENABLED=false</code> disables the sidecar. Name/tag search and byte-identical duplicate checks remain. Unavailable semantic search falls back to names/tags; videos always use names/tags. AI provider keys are independent.</Text>
           </Panel>
           <Panel variant="inset" id="flags" className="docs-section" data-testid="docs-section-flags">
-            <PageHeader level={2} title="Flags and content reports" />
+            <PageHeader level={2} title="Flags and Content Reports" />
               <Text>Signed-in users can flag a meme or template in place. Reports share the <code>FEEDBACK_PROVIDER</code> connector and destination; configure it through Verify feedback.</Text>
               <Text>Open a meme/template, choose its flag control, select sex, drugs, violence, gore, or other, add details, and submit. Reports attach no automatic screenshots; the server resolves the target and reporter.</Text>
               <Text>With operator approval, submit an identified setup report and verify its target, reason, and details at the destination before opening access. Delivery errors preserve the draft; retry is manual.</Text>
           </Panel>
           <Panel variant="inset" id="aiAgent" className="docs-section" data-testid="docs-section-aiAgent">
-            <PageHeader level={2} title="AI Agent Provider (bring your own key)" />
+            <PageHeader level={2} title="AI Agent Provider (Bring Your Own Key)" />
               <Text>The optional Agent Provider turns directions into meme-edit actions. Shared deployment credentials are unsupported, so Status shows “Not configured.” Use a personal key.</Text>
               <Text>In your Profile → API Keys, select OpenAI, Gemini, or Anthropic, enter your key, and choose a model if needed. Verify with an AI edit. Manual creation works without AI.</Text>
               <Text>OPENAI_TEXT_MODEL, GEMINI_TEXT_MODEL, and ANTHROPIC_TEXT_MODEL set suggested model names. OPENAI_BASE_URL, GEMINI_BASE_URL, and ANTHROPIC_BASE_URL can target a gateway. User settings and keys stay in browser localStorage; the API forwards each request with X-AI-Key and does not persist the key or result. Use a trusted browser and account with access to the chosen provider/model.</Text>
           </Panel>
           <Panel variant="inset" id="aiImage" className="docs-section" data-testid="docs-section-aiImage">
-            <PageHeader level={2} title="AI Image Generator (bring your own key)" />
+            <PageHeader level={2} title="AI Image Generator (Bring Your Own Key)" />
               <Text>The optional Image Generator creates or edits images through OpenAI or Gemini. Shared deployment credentials are unsupported; Status shows “Not configured.”</Text>
               <Text>In your Profile → API Keys, choose an Image Generator, enter your key, and optionally select a supported model. Verify with an image request. Normal uploads and manual edits work without AI.</Text>
               <Text>OPENAI_IMAGE_MODEL and GEMINI_IMAGE_MODEL set default model names, and the corresponding BASE_URL settings support gateways. Personal keys/settings remain in browser localStorage; the stateless API proxy neither stores the keys nor saves generated images. Only results explicitly kept by the user become ordinary uploads, subject to storage byte, dimension, and frame caps.</Text>
           </Panel>
           <Panel variant="inset" id="integrations" className="docs-section" data-testid="docs-section-integrations">
-            <PageHeader level={2} title="Integrations and services" />
+            <PageHeader level={2} title="Integrations and Services" />
           <Setting name="Meme integration API">Create a named token in Profile → API Keys → API tokens; store the once-shown secret in your integration backend. Keep it out of Slack messages and browser storage. Tokens remain active after logout; deleting one revokes that credential. <code>GET /api/search</code> takes <code>q</code>/<code>k</code>; <code>GET /api/format</code> takes a template name; <code>POST /api/post</code> takes <code>template</code>/<code>texts</code>. Only existing captions change: missing values become empty, extras are dropped, and posts are public. The separate Slack bot must acknowledge commands before rendering.</Setting>
           <Text>INTERNAL_TOKEN protects internal service routes; API rendering requires matching nonempty values on API and storage. INTRO selects the build-time sign-in animation. Feedback connector options and receipt verification are detailed in the Verify feedback tab.</Text>
           </Panel>
@@ -352,7 +496,7 @@ bunx playwright install chromium
       </Stack>}
 
       {section.id === "production" && <Stack data-testid="docs-production">
-        <PageHeader title="Production setup checklist" />
+        <PageHeader title="Production Setup Checklist" />
         <Stack gap="sm">
           <Text>Deployment operators: copy <code>config/prod.env.example</code> to a private file and securely replace the example values below. Run these commands only for your intended deployment.</Text>
           <Commands>{`cp config/prod.env.example /secure/path/memegen.env
@@ -383,7 +527,7 @@ SEARCH_ENABLED=false`}</Commands>
       </Stack>}
 
       {section.id === "feedback" && <Stack data-testid="docs-section-feedback">
-        <PageHeader title="Configure and verify feedback delivery" />
+        <PageHeader title="Configure and Verify Feedback Delivery" />
         <Stack gap="sm">
           <Text>Set <code>FEEDBACK_PROVIDER</code> to <code>email</code>, <code>slack</code>, or <code>webhook</code> for feedback and reports. Production requires a destination; <code>disabled</code> is dev-only. Confirm the operator’s destination before entering credentials.</Text>
           <Text>Submission requires sign-in and an exact browser Origin match. Set <code>PUBLIC_ORIGIN</code> when local browsing uses a hostname other than <code>http://localhost:WEB_PORT</code>. With your config, run <code>deployment --options</code> for choices, then <code>deployment</code> to validate locally, and restart services.</Text>

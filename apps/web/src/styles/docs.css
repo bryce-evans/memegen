@@ -3,7 +3,7 @@
   max-width: 72rem;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: var(--ui-font-size-md);
+  font-size: calc(var(--ui-font-size-md) + 1pt);
   line-height: var(--ui-line-height);
 }
 .docs-page:has(> .docs-overview) {
@@ -53,6 +53,24 @@
   width: var(--docs-art-size);
   height: auto;
   transform: rotate(12deg);
+}
+.docs-library-catalog {
+  --docs-library-art-size: clamp(5rem, 12vw, 10rem);
+  position: relative;
+}
+.docs-library-art {
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline-end: var(--ui-space-5);
+  width: var(--docs-library-art-size);
+  height: calc(var(--docs-library-art-size) * 0.65);
+  overflow: hidden;
+  pointer-events: none;
+}
+.docs-library-art img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 .docs-contents {
   min-height: 0;
@@ -144,6 +162,7 @@
 }
 .docs-page :not(.docs-commands) > code {
   font-family: Consolas, ui-monospace, monospace;
+  font-size: 0.85em;
   color: var(--ui-color-warning);
   background: var(--ui-color-bg);
   border: var(--ui-border-width) solid var(--ui-color-border);
@@ -157,4 +176,59 @@
 .docs-code-value {
   color: var(--ui-color-warning);
   font-weight: var(--ui-font-weight-bold);
+}
+.docs-risk-example {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 10rem;
+  gap: var(--ui-space-4);
+  align-items: start;
+}
+.docs-risk-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  min-width: 0;
+  align-items: center;
+  overflow: visible;
+}
+.docs-risk-link,
+.docs-inline-example {
+  white-space: normal;
+  text-decoration: none;
+  text-underline-offset: 0.15em;
+  color: var(--ui-color-text);
+}
+.docs-risk-link:is(:hover, :focus-visible),
+.docs-inline-example:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+.docs-risk-link {
+  text-align: center;
+}
+.docs-inline-example {
+  display: inline;
+  overflow: visible;
+}
+.docs-risk-preview img,
+.docs-risk-preview canvas {
+  max-width: 100%;
+  max-height: 9rem;
+  object-fit: contain;
+  border-radius: var(--ui-radius-sm);
+}
+.docs-risk-preview:is(:hover, :focus-visible) :is(img, canvas) {
+  outline: var(--ui-focus-ring-width) solid var(--ui-color-border-strong);
+  outline-offset: var(--ui-focus-ring-offset);
+}
+.docs-risk-pixelated {
+  height: 9rem;
+  image-rendering: pixelated;
+}
+@media (max-width: 760px) {
+  .docs-risk-example {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .docs-risk-preview {
+    width: min(100%, 10rem);
+  }
 }

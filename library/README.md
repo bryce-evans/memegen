@@ -2,6 +2,8 @@
 
 This directory owns the corpus of known templates: canonical images/GIFs, searchable tags, ratings, default text and placement, duplicate identities, preview, and seed import.
 
+For a reader-facing overview, open **Docs → Library** (`/docs#library`) in the running app. It covers the bundled catalog counts, examples at each risk level, preview filters, and the separate seed-time risk ceiling. Update that overview when catalog counts or rating guidance change.
+
 ## Files
 
 | File | Responsibility |
@@ -115,11 +117,15 @@ Ratings consider the original image, embedded language, title/aliases, captions,
 
 Work settings admit 1–3 as potentially appropriate, not a guarantee for every workplace. Numeric editorial decisions override broad categories; descriptive reason tags do not automatically impose a score. Cartoon style alone does not excuse explicit content, nor does a weapon automatically imply violence. Ordinary identity or affection alone is not a risk reason. `review-needed` marks unresolved context, not an assertion of explicit imagery. Ratings are not exhaustive visual certification.
 
+Rating 5 primarily serves as an editorial blocklist of content inappropriate for memegen, not a recommended collection. Some examples remain in the catalog because they are popular on other meme sites and useful to identify and flag; inclusion is not endorsement. This classification does not automatically moderate existing posts or prevent an operator from raising the seed ceiling.
+
 Uncensored F-word content requires at least 4 and `language`. Reviewed exceptions permit Jackie Chan WTF and Picard Wtf at 2, FFFFUUUU Rage Guy at 3, and the display-masked I F**** Love X at 2. Its display tag and Picard's explicit phrase tag are masked too; stable identifiers and provenance URLs remain unchanged. Other censored spellings and abbreviations retain the conservative rule. Metadata is regression-checked; remote embedded image text still requires visual review.
 
 Preserve these reviewed decisions when maintaining metadata (reason tags, captions, and source metadata remain unless explicitly reviewed):
 
 - Ben affleck smoking is 2 (`smoking`); Dat Boi is 3 (`language`); Cat Sniper Scope is 4 (`violence`).
+- Always Has Been (`jb/astronaut`) and its retired aliases are 3, retaining `violence` and `weapon`; Dating Site Murderer (`jb/dsm`) is 4, retaining `review-needed`.
+- Almost Politically Correct Redneck (`jb/apcr`) is 4, retaining `sexual-reference`. The docs use adonitology (`online/mm43`, rated 5 for `nudity`) as their heavily pixelated restricted-content example.
 - Doctor Manhattan It Is 1985 and Dead Baby Voldemort / What Happened To Him are 3 while retaining `nudity` and `gore` respectively.
 - Barbie vs Oppenheimer, Bernie Sanders In a Chair, and Bernie I Am Once Again Asking For Your Support are 2. Cigar Cougar is 4 with `smoking` and `disturbing`.
 - Illusion of free choice is 1 with `cartoon`, not `politics`. I See Dead People is 2 with `death` and `horror`. Here it comes is 2 with `general-audience`, not `violence`.

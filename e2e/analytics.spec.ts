@@ -236,6 +236,19 @@ test("zero activity remains plotted across a UTC year boundary with readable sto
     expect(geometry.width).toBeGreaterThan(0);
     expect(geometry.height).toBe(0);
   }
+  const scale = chart.getByTestId("line-chart-scale-posts");
+  const ticks = scale.getByTestId("line-chart-tick");
+  const tickValues = (await ticks.allTextContents()).map(Number);
+  expect(tickValues[0]).toBeGreaterThan(0);
+  expect(tickValues[1]).toBeGreaterThan(0);
+  expect(tickValues[1]).toBeLessThan(tickValues[0]!);
+  expect(tickValues[2]).toBe(0);
+  const scaleBox = (await scale.boundingBox())!;
+  const zeroTick = (await ticks.last().boundingBox())!;
+  const zeroPoint = (await chart.getByTestId("line-chart-inspect-posts").getByTestId("line-chart-point").first().boundingBox())!;
+  const plotBox = (await chart.getByTestId("line-chart-inspect-posts").boundingBox())!;
+  expect(scaleBox.x).toBeGreaterThan(plotBox.x + plotBox.width);
+  expect(Math.abs(zeroTick.y + zeroTick.height / 2 - (zeroPoint.y + zeroPoint.height / 2))).toBeLessThan(1);
   const zeroPlot = chart.getByTestId("line-chart-inspect-posts");
   await zeroPlot.hover({ position: { x: 1, y: 20 } });
   const zeroTooltip = chart.getByTestId("line-chart-hover-posts");

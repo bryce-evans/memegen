@@ -83,13 +83,14 @@ function LineChartBase({ label, series, data, axisLabel, className, ...rest }: L
     for (const item of series) maximum = Math.max(maximum, datum.values[item.key] ?? 0);
   }
   const ceiling = Math.max(1, maximum);
+  const scaleTop = ceiling.toLocaleString();
+  const scaleMiddle = (ceiling / 2).toLocaleString();
   const x = (index: number) => data.length > 1 ? index * 1000 / (data.length - 1) : 500;
   const y = (value: number) => 112 - value / ceiling * 104;
   const first = data[0]?.label;
   const last = data[data.length - 1]?.label;
   return (
     <figure className={cx("ui-line-chart", className)} aria-label={label} {...rest}>
-      <figcaption className="ui-line-chart-caption">{axisLabel} · shared scale: 0–{ceiling.toLocaleString()}</figcaption>
       <ul className="ui-line-chart-series" aria-label="Chart series">
         {series.map((item, seriesIndex) => {
           let path = "";
@@ -109,6 +110,11 @@ function LineChartBase({ label, series, data, axisLabel, className, ...rest }: L
               <div className="ui-line-chart-legend" id={titleId}>
                 <span className="ui-line-chart-swatch" aria-hidden="true" />{item.label}
               </div>
+              <div className="ui-line-chart-scale" data-testid={`line-chart-scale-${item.key}`} aria-hidden="true">
+                <span data-testid="line-chart-tick">{scaleTop}</span>
+                <span data-testid="line-chart-tick">{scaleMiddle}</span>
+                <span data-testid="line-chart-tick">0</span>
+              </div>
               <PlotInspection series={item} data={data}>
                 <svg className="ui-line-chart-plot" data-testid="line-chart-plot" viewBox="0 0 1000 120" preserveAspectRatio="none" role="img" aria-labelledby={titleId}>
                   <desc>Counts from 0 to {ceiling}. Gaps indicate unavailable data. Hover or focus the plot and use arrow keys for daily values, or open View daily data below.</desc>
@@ -117,7 +123,7 @@ function LineChartBase({ label, series, data, axisLabel, className, ...rest }: L
                   {data.map((datum, index) => {
                     const value = datum.values[item.key];
                     return value == null ? null : (
-                      <line key={datum.label} className="ui-line-chart-point" x1={x(index)} x2={x(index)} y1={y(value)} y2={y(value)}
+                      <line key={datum.label} className="ui-line-chart-point" data-testid="line-chart-point" x1={x(index)} x2={x(index)} y1={y(value)} y2={y(value)}
                         vectorEffect="non-scaling-stroke" data-date={datum.label} data-value={value} />
                     );
                   })}

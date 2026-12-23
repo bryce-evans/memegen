@@ -345,7 +345,7 @@ function DialogBase({ open, onClose, heading, closeLabel = "Close", className, c
 export const Dialog = skinnable("Dialog", DialogBase);
 
 export interface TextProps extends ComponentPropsWithRef<"p"> {
-  as?: "p" | "span" | "div";
+  as?: "p" | "span" | "div" | "ul" | "li";
   tone?: "default" | "muted" | "danger";
   size?: "sm" | "md";
   /** Tabular numerals. */
